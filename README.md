@@ -1,7 +1,7 @@
 # procura
 
 Identity-aware gateway for the Model Context Protocol: every tool call is authenticated, attributed to the human
-it acts for, authorized by versioned policy, and audited. **Work in progress** (milestone M3: authorization policy; audit log comes in M4).
+it acts for, authorized by versioned policy, and audited. **Work in progress** (milestone M4: append-only audit log; redaction comes in M5).
 
 Targets MCP spec **2026-07-28** with the official TypeScript SDK v2 (`@modelcontextprotocol/server` / `client` 2.4.0).
 
@@ -76,6 +76,34 @@ rules:
   conditional allow shows the tool, a conditional deny does not hide it. Calls are always checked in full.
 - **A denied call** returns a tool result with `isError: true` and the reason, so the model can explain the refusal
   instead of retrying. It never reaches the upstream.
+
+## Audit log
+
+Every `tools/call` (allowed, denied or failed) and every policy load, reload or rejected reload is one row in the
+Postgres table `audit_events`: who (agent, user `sub` and username, token id), what (upstream, tool, keyed hash of
+the input), the decision (rule, reason, policy version) and the outcome (success/error, error code, latency).
+
+```sh
+make audit ARGS="--agent agent-support --user alice --from 2026-11-26T00:00:00Z --to 2026-11-27T00:00:00Z"
+make audit ARGS="--agent agent-support --user none"   # the agent acting alone
+make audit ARGS="--type policy_reload --json"
+make audit-verify                                     # recompute the hash chain
+```
+
+How it resists tampering:
+
+- **Least privilege:** the gateway connects as `procura_gateway` (INSERT + SELECT only); the CLI uses
+  `procura_auditor` (SELECT only). Migrations run once, as the owner, in a separate `migrate` container.
+- **Triggers:** `UPDATE`, `DELETE` and `TRUNCATE` raise an error, even for the owner, unless the triggers are
+  dropped first.
+- **Hash chain:** each row stores `prev_hash` and `row_hash = sha256(prev_hash + canonical row)`. Editing,
+  deleting, inserting or reordering rows breaks `make audit-verify`, even if the attacker recomputes the edited
+  row's hash. **Limit:** deleting the newest rows is not detectable from the table alone; keep a copy of the
+  printed head hash elsewhere to catch that.
+- **No raw inputs:** `input_hash` is an HMAC (key `AUDIT_HASH_KEY`), so low-entropy inputs cannot be recovered by
+  brute force. Redacted input/output columns stay empty until redaction lands (M5).
+- **Fail closed on writes:** if the audit row cannot be written, the client gets an error. Known gap: for an
+  allowed call the upstream has already run by then.
 
 ## Use with Claude Code
 

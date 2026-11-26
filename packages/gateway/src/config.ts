@@ -10,8 +10,25 @@ const UpstreamName = z
 export const ConfigSchema = z.object({
   host: z.string().default('127.0.0.1'),
   port: z.number().int().min(0).max(65535).default(3000),
+  /** Public base URL of the gateway; the protected resource is `${publicUrl}/mcp`. */
+  publicUrl: z.url(),
   /** Accepted Host/Origin hostnames (DNS rebinding protection). */
   allowedHosts: z.array(z.string()).default(['localhost', '127.0.0.1']),
+  /** Inbound: how agent tokens are validated. */
+  auth: z.object({
+    issuer: z.url(),
+    audience: z.string().min(1),
+    /** Fetched and cached by jose; may differ from the issuer host (e.g. inside Docker). */
+    jwksUrl: z.url(),
+  }),
+  /** Outbound: the gateway's own client credentials for upstreams. Secret comes from the environment. */
+  upstreamAuth: z
+    .object({
+      tokenUrl: z.url(),
+      clientId: z.string().min(1),
+      clientSecret: z.string().min(1, 'set PROCURA_UPSTREAM_CLIENT_SECRET'),
+    })
+    .optional(),
   upstreams: z
     .array(z.object({ name: UpstreamName, url: z.url() }))
     .min(1)
@@ -21,6 +38,9 @@ export const ConfigSchema = z.object({
 export type Config = z.infer<typeof ConfigSchema>;
 export type UpstreamConfig = Config['upstreams'][number];
 
-export function loadConfig(path: string): Config {
-  return ConfigSchema.parse(parse(readFileSync(path, 'utf8')));
+export function loadConfig(path: string, env = process.env): Config {
+  const raw = parse(readFileSync(path, 'utf8')) as { upstreamAuth?: Record<string, unknown> };
+  // Secrets never live in the config file.
+  if (raw.upstreamAuth) raw.upstreamAuth.clientSecret = env.PROCURA_UPSTREAM_CLIENT_SECRET ?? '';
+  return ConfigSchema.parse(raw);
 }

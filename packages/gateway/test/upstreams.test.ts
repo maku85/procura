@@ -14,14 +14,24 @@ describe('splitToolName', () => {
 
 describe('config', () => {
   const upstream = { name: 'notes', url: 'http://notes:3000/mcp' };
+  const base = {
+    publicUrl: 'http://localhost:3000',
+    auth: { issuer: 'http://idp/realms/x', audience: 'procura-gateway', jwksUrl: 'http://idp/jwks' },
+  };
   it('applies defaults', () => {
-    expect(ConfigSchema.parse({ upstreams: [upstream] })).toMatchObject({ port: 3000, host: '127.0.0.1' });
+    expect(ConfigSchema.parse({ ...base, upstreams: [upstream] })).toMatchObject({
+      port: 3000,
+      host: '127.0.0.1',
+    });
   });
   it.each(['my_notes', 'a__b', 'Notes', '-x', ''])('rejects upstream name %j', (name) => {
-    expect(() => ConfigSchema.parse({ upstreams: [{ ...upstream, name }] })).toThrow();
+    expect(() => ConfigSchema.parse({ ...base, upstreams: [{ ...upstream, name }] })).toThrow();
+  });
+  it('requires inbound auth settings', () => {
+    expect(() => ConfigSchema.parse({ publicUrl: base.publicUrl, upstreams: [upstream] })).toThrow();
   });
   it('rejects duplicate upstream names and empty upstream lists', () => {
-    expect(() => ConfigSchema.parse({ upstreams: [upstream, upstream] })).toThrow();
-    expect(() => ConfigSchema.parse({ upstreams: [] })).toThrow();
+    expect(() => ConfigSchema.parse({ ...base, upstreams: [upstream, upstream] })).toThrow();
+    expect(() => ConfigSchema.parse({ ...base, upstreams: [] })).toThrow();
   });
 });

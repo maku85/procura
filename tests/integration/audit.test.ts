@@ -75,7 +75,7 @@ describe('append-only enforcement', () => {
 });
 
 describe('hash chain', () => {
-  it('the live chain verifies', async () => {
+  it('the live chain verifies', () => {
     expect(cli('audit', 'verify')).toMatch(/^OK: \d+ events, chain intact/);
   });
 

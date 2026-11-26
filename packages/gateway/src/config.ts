@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { parse } from 'yaml';
 import * as z from 'zod/v4';
 
@@ -29,6 +30,8 @@ export const ConfigSchema = z.object({
       clientSecret: z.string().min(1, 'set PROCURA_UPSTREAM_CLIENT_SECRET'),
     })
     .optional(),
+  /** YAML policy file; relative paths resolve against the config file's directory. Hot-reloaded. */
+  policyFile: z.string().min(1),
   upstreams: z
     .array(z.object({ name: UpstreamName, url: z.url() }))
     .min(1)
@@ -39,7 +42,11 @@ export type Config = z.infer<typeof ConfigSchema>;
 export type UpstreamConfig = Config['upstreams'][number];
 
 export function loadConfig(path: string, env = process.env): Config {
-  const raw = parse(readFileSync(path, 'utf8')) as { upstreamAuth?: Record<string, unknown> };
+  const raw = parse(readFileSync(path, 'utf8')) as {
+    upstreamAuth?: Record<string, unknown>;
+    policyFile?: unknown;
+  };
+  if (typeof raw.policyFile === 'string') raw.policyFile = resolve(dirname(path), raw.policyFile);
   // Secrets never live in the config file.
   if (raw.upstreamAuth) raw.upstreamAuth.clientSecret = env.PROCURA_UPSTREAM_CLIENT_SECRET ?? '';
   return ConfigSchema.parse(raw);

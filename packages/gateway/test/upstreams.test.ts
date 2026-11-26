@@ -16,6 +16,7 @@ describe('config', () => {
   const upstream = { name: 'notes', url: 'http://notes:3000/mcp' };
   const base = {
     publicUrl: 'http://localhost:3000',
+    policyFile: '/tmp/policy.yaml',
     auth: { issuer: 'http://idp/realms/x', audience: 'procura-gateway', jwksUrl: 'http://idp/jwks' },
   };
   it('applies defaults', () => {

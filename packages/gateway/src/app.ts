@@ -13,26 +13,59 @@ import { toNodeHandler } from '@modelcontextprotocol/node';
 import { hostHeaderValidation, originValidation } from '@modelcontextprotocol/fastify';
 import { AuthError, bearerToken, createVerifier, type Identity } from './authn.ts';
 import type { Config } from './config.ts';
+import type { PolicyEngine } from './policy.ts';
+import { PolicyStore } from './policy-store.ts';
 import { clientCredentialsProvider } from './upstream-auth.ts';
 import { Upstreams } from './upstreams.ts';
 
 type Log = FastifyBaseLogger;
 
-/** MCP server side of the gateway, built per request for one authenticated identity. */
-export function createGatewayServer(upstreams: Upstreams, identity: Identity, log: Log): Server {
+/**
+ * MCP server side of the gateway, built per request for one authenticated identity and one policy snapshot
+ * (a hot reload never changes the policy halfway through a request).
+ */
+export function createGatewayServer(
+  upstreams: Upstreams,
+  identity: Identity,
+  policy: PolicyEngine,
+  log: Log,
+): Server {
   const server = new Server({ name: 'procura', version: '0.0.0' }, { capabilities: { tools: {} } });
-  server.setRequestHandler('tools/list', async () => ({ tools: await upstreams.listTools() }));
-  server.setRequestHandler('tools/call', (request) => {
+
+  // Agents only see what they may call.
+  server.setRequestHandler('tools/list', async () => {
+    const tools = await upstreams.listTools();
+    const decisions = await Promise.all(tools.map((t) => policy.evaluate({ identity, tool: t.name })));
+    return { tools: tools.filter((_, i) => decisions[i]?.effect === 'allow') };
+  });
+
+  server.setRequestHandler('tools/call', async (request) => {
+    const { name } = request.params;
+    // `{}`, never undefined: undefined means "listing" to the policy engine and would skip conditional denies.
+    const args = request.params.arguments ?? {};
+    const decision = await policy.evaluate({ identity, tool: name, args });
     log.info(
       {
         agentId: identity.agentId,
         userId: identity.userId,
         userName: identity.userName,
-        tool: request.params.name,
+        tool: name,
+        decision: decision.effect,
+        ruleId: decision.ruleId,
+        reason: decision.reason,
+        policyVersion: policy.version,
       },
       'tools/call',
     );
-    return upstreams.callTool(request.params.name, request.params.arguments);
+    if (decision.effect === 'deny') {
+      // A tool result, not a protocol error: the model sees why and can tell the user instead of retrying.
+      const rule = decision.ruleId ? ` (rule ${decision.ruleId})` : '';
+      return {
+        isError: true,
+        content: [{ type: 'text' as const, text: `Denied by policy${rule}: ${decision.reason}` }],
+      };
+    }
+    return upstreams.callTool(name, args);
   });
   return server;
 }
@@ -56,6 +89,11 @@ export function buildApp(config: Config, loggerOptions: LoggerOptions = {}) {
     audience: config.auth.audience,
     jwks: createRemoteJWKSet(new URL(config.auth.jwksUrl)),
   });
+  const policies = new PolicyStore(config.policyFile, app.log);
+  app.addHook('onClose', (_app, done) => {
+    policies.close();
+    done();
+  });
   const upstreams = new Upstreams(
     config.upstreams,
     app.log,
@@ -65,7 +103,7 @@ export function buildApp(config: Config, loggerOptions: LoggerOptions = {}) {
     createMcpHandler(({ authInfo }) => {
       const identity = authInfo?.extra?.identity as Identity | undefined;
       if (!identity) throw new Error('unauthenticated request reached the MCP handler'); // unreachable by design
-      return createGatewayServer(upstreams, identity, app.log);
+      return createGatewayServer(upstreams, identity, policies.engine, app.log);
     }),
   );
 

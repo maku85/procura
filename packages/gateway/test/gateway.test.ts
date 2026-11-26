@@ -1,4 +1,7 @@
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Server as HttpServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { Writable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -21,6 +24,7 @@ let app: ReturnType<typeof buildApp>;
 let gatewayUrl: string;
 let agentToken: string;
 let delegatedToken: string;
+let adminToken: string;
 const logs: Record<string, unknown>[] = [];
 const rawLogs: string[] = [];
 
@@ -39,7 +43,16 @@ beforeAll(async () => {
   const upstreamAuth = (audience: string) => ({ issuer: idp.issuer, audience, jwks: idp.jwks });
   notes = await serve(createNotesServer, 0, ['localhost'], upstreamAuth('notes'));
   customers = await serve(createCustomersServer, 0, ['localhost'], upstreamAuth('customers'));
+  // The shipped demo policy, plus a test-only agent allowed everything (to exercise proxying edge cases).
+  const policyFile = join(mkdtempSync(join(tmpdir(), 'procura-')), 'policy.yaml');
+  writeFileSync(
+    policyFile,
+    readFileSync(new URL('../../../deploy/local/config/policy.yaml', import.meta.url), 'utf8') +
+      `\n  - id: test-admin\n    agents: [agent-admin]\n    users: any\n    tools: ['*']\n    effect: allow\n` +
+      `\n  - id: test-conditional\n    agents: [agent-cond]\n    users: none\n    tools: ['customers__get_customer']\n    args: { id: { equals: c1 } }\n    effect: allow\n`,
+  );
   const config = ConfigSchema.parse({
+    policyFile,
     port: 0,
     publicUrl: 'http://localhost:3000',
     auth: { issuer: idp.issuer, audience: 'procura-gateway', jwksUrl: idp.jwksUrl },
@@ -62,6 +75,7 @@ beforeAll(async () => {
   gatewayUrl = `http://localhost:${(app.server.address() as AddressInfo).port}/mcp`;
   agentToken = await idp.sign({ sub: 'sa-ops', azp: 'agent-ops', client_id: 'agent-ops', jti: 'tok-1' });
   delegatedToken = await idp.sign({ sub: 'alice-uuid', azp: 'agent-support', preferred_username: 'alice' });
+  adminToken = await idp.sign({ sub: 'alice-uuid', azp: 'agent-admin', preferred_username: 'alice' });
 });
 
 afterAll(async () => {
@@ -141,10 +155,10 @@ describe('authentication', () => {
   });
 });
 
-describe('proxying as an authenticated agent', () => {
+describe('proxying (agent allowed everything)', () => {
   let client: Client;
   beforeAll(async () => {
-    client = await connect(agentToken);
+    client = await connect(adminToken);
   });
   afterAll(async () => {
     await client.close();
@@ -200,6 +214,84 @@ describe('proxying as an authenticated agent', () => {
       code: -32603,
       message: expect.stringContaining('Upstream down unavailable') as unknown,
     });
+  });
+});
+
+describe('authorization (shipped demo policy)', () => {
+  const names = async (token: string) => {
+    const client = await connect(token);
+    const { tools } = await client.listTools();
+    await client.close();
+    return tools.map((t) => t.name);
+  };
+
+  it('tools/list shows each identity only what its policy allows', async () => {
+    expect(await names(agentToken)).toEqual(['notes__read_note']);
+    expect(await names(delegatedToken)).toEqual([
+      'notes__read_note',
+      'notes__create_note',
+      'notes__delete_note',
+      'customers__get_customer', // shown: the c3 deny is conditional on arguments
+      'customers__search',
+    ]);
+  });
+
+  it('a denied call returns the reason and never reaches the upstream', async () => {
+    const client = await connect(agentToken);
+    const before = await client.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } });
+    expect(firstText(before)).toContain('Welcome');
+    const denied = await client.callTool({ name: 'notes__delete_note', arguments: { id: 'n1' } });
+    expect(denied.isError).toBe(true);
+    expect(firstText(denied)).toBe(
+      'Denied by policy (rule no-writes-without-user): Write operations require a delegated human user',
+    );
+    // n1 still exists: the delete never reached notes.
+    expect(firstText(await client.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } }))).toContain(
+      'Welcome',
+    );
+    await client.close();
+  });
+
+  it('calling a tool hidden from tools/list is still denied (no security by obscurity)', async () => {
+    const client = await connect(agentToken);
+    const denied = await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c1' } });
+    expect(firstText(denied)).toBe('Denied by policy: no rule allows this call (default deny)');
+    await client.close();
+  });
+
+  it('argument conditions apply to calls', async () => {
+    const client = await connect(delegatedToken);
+    expect(
+      firstText(await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c1' } })),
+    ).toContain('Ada');
+    const held = await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c3' } });
+    expect(firstText(held)).toContain('Customer c3 is under legal hold');
+    await client.close();
+  });
+
+  it('a call without arguments never satisfies a conditional allow', async () => {
+    const token = await idp.sign({ sub: 'sa', azp: 'agent-cond', client_id: 'agent-cond' });
+    const client = await connect(token);
+    // agent-cond only has a conditional allow on customers__get_customer (notes__read_note comes from the demo policy).
+    expect(await names(token)).toEqual(['notes__read_note', 'customers__get_customer']);
+    const ok = await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c1' } });
+    expect(firstText(ok)).toContain('Ada');
+    const bare = await client.request({ method: 'tools/call', params: { name: 'customers__get_customer' } });
+    expect(bare).toMatchObject({ isError: true });
+    expect(firstText(bare)).toContain('default deny');
+    await client.close();
+  });
+
+  it('logs every decision with the policy version', () => {
+    expect(logs).toContainEqual(
+      expect.objectContaining({
+        msg: 'tools/call',
+        agentId: 'agent-ops',
+        decision: 'deny',
+        ruleId: 'no-writes-without-user',
+        policyVersion: expect.stringMatching(/^[0-9a-f]{12}$/) as unknown,
+      }),
+    );
   });
 });
 

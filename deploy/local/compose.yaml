@@ -11,6 +11,17 @@ x-demo-server: &demo-server
     retries: 10
 
 services:
+  migrate:
+    build: { context: ../.., args: { PKG: gateway } }
+    command: ['node', 'src/cli.ts', 'migrate']
+    restart: 'no'
+    environment:
+      PROCURA_ADMIN_DATABASE_URL: postgres://procura:${POSTGRES_PASSWORD:-procura}@postgres:5432/procura
+      PROCURA_GATEWAY_DB_PASSWORD: ${GATEWAY_DB_PASSWORD:-gateway-db-demo}
+      PROCURA_AUDITOR_DB_PASSWORD: ${AUDITOR_DB_PASSWORD:-auditor-db-demo}
+    depends_on:
+      postgres: { condition: service_healthy }
+
   gateway:
     build: { context: ../.., args: { PKG: gateway } }
     command: ['node', 'src/main.ts']
@@ -18,10 +29,14 @@ services:
     environment:
       PROCURA_CONFIG: /config/gateway.yaml
       PROCURA_UPSTREAM_CLIENT_SECRET: ${GATEWAY_CLIENT_SECRET:-gateway-demo-secret}
+      # Least-privilege role: INSERT and SELECT on audit_events only.
+      PROCURA_DATABASE_URL: postgres://procura_gateway:${GATEWAY_DB_PASSWORD:-gateway-db-demo}@postgres:5432/procura
+      PROCURA_AUDIT_HASH_KEY: ${AUDIT_HASH_KEY:-audit-hash-demo-key}
     volumes: ['./config:/config:ro']
     ports: ['127.0.0.1:3000:3000']
     depends_on:
       keycloak: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
       notes: { condition: service_healthy }
       customers: { condition: service_healthy }
     healthcheck:

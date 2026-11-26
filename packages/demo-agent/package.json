@@ -1,0 +1,12 @@
+{
+  "name": "@procura/demo-agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "get-token": "node src/token.ts"
+  }
+}

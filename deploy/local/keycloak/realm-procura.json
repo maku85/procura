@@ -1,16 +1,36 @@
 {
   "realm": "procura",
   "enabled": true,
-  "accessTokenLifespan": 300,
+  "accessTokenLifespan": 900,
   "clients": [
     {
       "clientId": "procura-gateway",
-      "name": "procura gateway (token audience; own credentials for upstreams)",
+      "name": "procura gateway (token audience; own client credentials towards upstreams)",
       "publicClient": false,
       "secret": "${GATEWAY_CLIENT_SECRET:gateway-demo-secret}",
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
-      "serviceAccountsEnabled": true
+      "serviceAccountsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "aud-notes",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "notes",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "aud-customers",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "customers",
+            "access.token.claim": "true"
+          }
+        }
+      ]
     },
     {
       "clientId": "agent-support",
@@ -19,13 +39,18 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
-      "attributes": { "standard.token.exchange.enabled": "true" },
+      "attributes": {
+        "standard.token.exchange.enabled": "true"
+      },
       "protocolMappers": [
         {
           "name": "aud-procura-gateway",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
-          "config": { "included.client.audience": "procura-gateway", "access.token.claim": "true" }
+          "config": {
+            "included.client.audience": "procura-gateway",
+            "access.token.claim": "true"
+          }
         }
       ]
     },
@@ -36,13 +61,18 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
-      "attributes": { "standard.token.exchange.enabled": "true" },
+      "attributes": {
+        "standard.token.exchange.enabled": "true"
+      },
       "protocolMappers": [
         {
           "name": "aud-procura-gateway",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
-          "config": { "included.client.audience": "procura-gateway", "access.token.claim": "true" }
+          "config": {
+            "included.client.audience": "procura-gateway",
+            "access.token.claim": "true"
+          }
         }
       ]
     },
@@ -57,19 +87,28 @@
           "name": "aud-agent-support",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
-          "config": { "included.client.audience": "agent-support", "access.token.claim": "true" }
+          "config": {
+            "included.client.audience": "agent-support",
+            "access.token.claim": "true"
+          }
         },
         {
           "name": "aud-agent-ops",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
-          "config": { "included.client.audience": "agent-ops", "access.token.claim": "true" }
+          "config": {
+            "included.client.audience": "agent-ops",
+            "access.token.claim": "true"
+          }
         },
         {
           "name": "aud-procura-gateway",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
-          "config": { "included.client.audience": "procura-gateway", "access.token.claim": "true" }
+          "config": {
+            "included.client.audience": "procura-gateway",
+            "access.token.claim": "true"
+          }
         }
       ]
     }
@@ -82,7 +121,13 @@
       "emailVerified": true,
       "firstName": "Alice",
       "lastName": "Demo",
-      "credentials": [{ "type": "password", "value": "${ALICE_PASSWORD:alice}", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${ALICE_PASSWORD:alice}",
+          "temporary": false
+        }
+      ]
     },
     {
       "username": "bob",
@@ -91,7 +136,13 @@
       "emailVerified": true,
       "firstName": "Bob",
       "lastName": "Demo",
-      "credentials": [{ "type": "password", "value": "${BOB_PASSWORD:bob}", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${BOB_PASSWORD:bob}",
+          "temporary": false
+        }
+      ]
     }
   ]
 }

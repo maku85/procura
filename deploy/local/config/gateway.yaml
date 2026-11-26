@@ -1,7 +1,20 @@
 # procura gateway configuration (validated with zod at startup).
 host: 0.0.0.0 # inside the container; Compose publishes it on 127.0.0.1 only
 port: 3000
+publicUrl: http://localhost:3000
 allowedHosts: [localhost, 127.0.0.1, gateway]
+
+# Inbound: agent tokens must be issued by this issuer for this audience.
+auth:
+  issuer: http://localhost:8080/realms/procura
+  audience: procura-gateway
+  jwksUrl: http://keycloak:8080/realms/procura/protocol/openid-connect/certs
+
+# Outbound: the gateway's own identity towards upstreams. Secret: PROCURA_UPSTREAM_CLIENT_SECRET.
+upstreamAuth:
+  tokenUrl: http://keycloak:8080/realms/procura/protocol/openid-connect/token
+  clientId: procura-gateway
+
 upstreams:
   - name: notes
     url: http://notes:3000/mcp

@@ -1,69 +1,53 @@
 // Runs against the Compose stack (`make up`). Locks in the Keycloak behavior the gateway's identity model relies on.
 import { describe, expect, it } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import {
+  agentToken,
+  delegatedToken,
+  tokenRequest,
+  userToken,
+} from '../../packages/demo-agent/src/keycloak.ts';
 
-const TOKEN_URL = 'http://localhost:8080/realms/procura/protocol/openid-connect/token';
 const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 const ACCESS_TOKEN = 'urn:ietf:params:oauth:token-type:access_token';
-
-async function token(params: Record<string, string>, basicAuth?: string) {
-  const res = await fetch(TOKEN_URL, {
-    method: 'POST',
-    headers: basicAuth ? { authorization: `Basic ${Buffer.from(basicAuth).toString('base64')}` } : {},
-    body: new URLSearchParams(params),
-  });
-  return { status: res.status, body: (await res.json()) as Record<string, string> };
-}
-
 const claims = (jwt: string | undefined) =>
   JSON.parse(Buffer.from(jwt?.split('.')[1] ?? '', 'base64url').toString()) as Record<string, unknown>;
 
-const aliceToken = async () =>
-  (await token({ grant_type: 'password', client_id: 'demo-login', username: 'alice', password: 'alice' }))
-    .body.access_token ?? '';
-
 describe('keycloak realm', () => {
   it('agent alone: azp is the agent and client_id marks a service account', async () => {
-    const { body } = await token({
-      grant_type: 'client_credentials',
-      client_id: 'agent-support',
-      client_secret: 'agent-support-demo-secret',
-    });
-    const c = claims(body.access_token);
+    const c = claims(await agentToken('agent-support'));
     expect(c.azp).toBe('agent-support');
     expect(c.client_id).toBe('agent-support');
     expect(c.aud).toContain('procura-gateway');
   });
 
   it('agent for alice: token exchange yields sub=alice, azp=agent, aud=gateway only', async () => {
-    const { status, body } = await token(
-      {
-        grant_type: EXCHANGE,
-        subject_token: await aliceToken(),
-        subject_token_type: ACCESS_TOKEN,
-        audience: 'procura-gateway',
-      },
-      'agent-support:agent-support-demo-secret',
-    );
-    expect(status).toBe(200);
-    const c = claims(body.access_token);
+    const c = claims(await delegatedToken('agent-support', 'alice'));
     expect(c.preferred_username).toBe('alice');
     expect(c.azp).toBe('agent-support');
     expect(c.aud).toBe('procura-gateway');
     expect(c.client_id).toBeUndefined();
   });
 
+  it('gateway service account: audience is the upstreams, not the gateway', async () => {
+    const { body } = await tokenRequest(
+      { grant_type: 'client_credentials' },
+      'procura-gateway:gateway-demo-secret',
+    );
+    expect(claims(body.access_token).aud).toEqual(expect.arrayContaining(['notes', 'customers']));
+  });
+
   it('rejects exchange from a client without standard token exchange enabled', async () => {
-    const { status } = await token(
-      { grant_type: EXCHANGE, subject_token: await aliceToken(), subject_token_type: ACCESS_TOKEN },
+    const { status } = await tokenRequest(
+      { grant_type: EXCHANGE, subject_token: await userToken('alice'), subject_token_type: ACCESS_TOKEN },
       'procura-gateway:gateway-demo-secret',
     );
     expect(status).toBe(400);
   });
 
   it('rejects exchange with a wrong client secret', async () => {
-    const { status } = await token(
-      { grant_type: EXCHANGE, subject_token: await aliceToken(), subject_token_type: ACCESS_TOKEN },
+    const { status } = await tokenRequest(
+      { grant_type: EXCHANGE, subject_token: await userToken('alice'), subject_token_type: ACCESS_TOKEN },
       'agent-ops:wrong',
     );
     expect(status).toBe(401);
@@ -71,22 +55,46 @@ describe('keycloak realm', () => {
 });
 
 describe.each([
-  ['notes', 3101, ['create_note', 'delete_note', 'read_note']],
-  ['customers', 3102, ['get_customer', 'search']],
-])('%s container', (_name, port, tools) => {
-  it('serves its tools over Streamable HTTP', async () => {
-    const client = new Client({ name: 'it', version: '0.0.0' });
-    await client.connect(new StreamableHTTPClientTransport(new URL(`http://localhost:${port}/mcp`)));
-    const { tools: listed } = await client.listTools();
-    expect(listed.map((t) => t.name).sort()).toEqual(tools);
-    await client.close();
+  ['notes', 3101],
+  ['customers', 3102],
+])('%s container (upstream)', (_name, port) => {
+  const post = (headers: Record<string, string>) =>
+    fetch(`http://localhost:${port}/mcp`, { method: 'POST', headers, body: '{}' });
+
+  it('refuses requests without a token', async () => {
+    expect((await post({})).status).toBe(401);
+  });
+
+  it('refuses an agent token: only the gateway may call upstreams', async () => {
+    expect((await post({ authorization: `Bearer ${await agentToken('agent-ops')}` })).status).toBe(401);
   });
 });
 
+async function gatewayClient(token: string): Promise<Client> {
+  const client = new Client({ name: 'it', version: '0.0.0' });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL('http://localhost:3000/mcp'), {
+      authProvider: { token: () => Promise.resolve(token) },
+    }),
+  );
+  return client;
+}
+
 describe('gateway container', () => {
-  it('aggregates both upstreams and forwards calls', async () => {
-    const client = new Client({ name: 'it', version: '0.0.0' });
-    await client.connect(new StreamableHTTPClientTransport(new URL('http://localhost:3000/mcp')));
+  it('refuses unauthenticated requests with a protected resource metadata challenge', async () => {
+    const res = await fetch('http://localhost:3000/mcp', { method: 'POST', body: '{}' });
+    expect(res.status).toBe(401);
+    expect(res.headers.get('www-authenticate')).toContain(
+      'resource_metadata="http://localhost:3000/.well-known/oauth-protected-resource/mcp"',
+    );
+    const metadata = (await (
+      await fetch('http://localhost:3000/.well-known/oauth-protected-resource/mcp')
+    ).json()) as Record<string, unknown>;
+    expect(metadata.authorization_servers).toEqual(['http://localhost:8080/realms/procura']);
+  });
+
+  it('agent for alice: aggregates both upstreams and forwards calls with its own credentials', async () => {
+    const client = await gatewayClient(await delegatedToken('agent-support', 'alice'));
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name)).toEqual([
       'notes__read_note',
@@ -97,6 +105,13 @@ describe('gateway container', () => {
     ]);
     const result = await client.callTool({ name: 'customers__search', arguments: { query: 'mia' } });
     expect(JSON.stringify(result.content)).toContain('Mia Verdi');
+    await client.close();
+  });
+
+  it('agent alone is authenticated too (authorization comes in M3)', async () => {
+    const client = await gatewayClient(await agentToken('agent-ops'));
+    const result = await client.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } });
+    expect(JSON.stringify(result.content)).toContain('Welcome');
     await client.close();
   });
 });

@@ -1,0 +1,97 @@
+{
+  "realm": "procura",
+  "enabled": true,
+  "accessTokenLifespan": 300,
+  "clients": [
+    {
+      "clientId": "procura-gateway",
+      "name": "procura gateway (token audience; own credentials for upstreams)",
+      "publicClient": false,
+      "secret": "${GATEWAY_CLIENT_SECRET:gateway-demo-secret}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
+    },
+    {
+      "clientId": "agent-support",
+      "publicClient": false,
+      "secret": "${AGENT_SUPPORT_SECRET:agent-support-demo-secret}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "attributes": { "standard.token.exchange.enabled": "true" },
+      "protocolMappers": [
+        {
+          "name": "aud-procura-gateway",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "procura-gateway", "access.token.claim": "true" }
+        }
+      ]
+    },
+    {
+      "clientId": "agent-ops",
+      "publicClient": false,
+      "secret": "${AGENT_OPS_SECRET:agent-ops-demo-secret}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "attributes": { "standard.token.exchange.enabled": "true" },
+      "protocolMappers": [
+        {
+          "name": "aud-procura-gateway",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "procura-gateway", "access.token.claim": "true" }
+        }
+      ]
+    },
+    {
+      "clientId": "demo-login",
+      "name": "DEMO ONLY: password grant so the scripted demo can obtain a user token without a browser",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "aud-agent-support",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "agent-support", "access.token.claim": "true" }
+        },
+        {
+          "name": "aud-agent-ops",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "agent-ops", "access.token.claim": "true" }
+        },
+        {
+          "name": "aud-procura-gateway",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "procura-gateway", "access.token.claim": "true" }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "enabled": true,
+      "email": "alice@example.com",
+      "emailVerified": true,
+      "firstName": "Alice",
+      "lastName": "Demo",
+      "credentials": [{ "type": "password", "value": "${ALICE_PASSWORD:alice}", "temporary": false }]
+    },
+    {
+      "username": "bob",
+      "enabled": true,
+      "email": "bob@example.com",
+      "emailVerified": true,
+      "firstName": "Bob",
+      "lastName": "Demo",
+      "credentials": [{ "type": "password", "value": "${BOB_PASSWORD:bob}", "temporary": false }]
+    }
+  ]
+}

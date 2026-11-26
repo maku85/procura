@@ -1,0 +1,74 @@
+name: procura
+
+x-demo-server: &demo-server
+  build: { context: ../.., args: { PKG: demo-servers } }
+  restart: unless-stopped
+  healthcheck:
+    test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/healthz']
+    interval: 5s
+    retries: 10
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ['start-dev', '--import-realm']
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_HEALTH_ENABLED: 'true'
+      # Fixed issuer: tokens fetched from the host and from containers carry the same `iss`.
+      KC_HOSTNAME: http://localhost:8080
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: 'true'
+      AGENT_SUPPORT_SECRET: ${AGENT_SUPPORT_SECRET:-agent-support-demo-secret}
+      AGENT_OPS_SECRET: ${AGENT_OPS_SECRET:-agent-ops-demo-secret}
+      GATEWAY_CLIENT_SECRET: ${GATEWAY_CLIENT_SECRET:-gateway-demo-secret}
+      ALICE_PASSWORD: ${ALICE_PASSWORD:-alice}
+      BOB_PASSWORD: ${BOB_PASSWORD:-bob}
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    ports: ['127.0.0.1:8080:8080']
+    healthcheck:
+      # The image has no curl/wget; probe the management port with bash.
+      test:
+        [
+          'CMD-SHELL',
+          "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3",
+        ]
+      interval: 5s
+      retries: 30
+
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: procura
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-procura}
+      POSTGRES_DB: procura
+    volumes: ['pgdata:/var/lib/postgresql']
+    ports: ['127.0.0.1:5432:5432']
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'procura']
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    ports: ['127.0.0.1:6379:6379']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      retries: 10
+
+  notes:
+    <<: *demo-server
+    command: ['node', 'src/main.ts', 'notes']
+    environment: { ALLOWED_HOSTS: 'notes,localhost,127.0.0.1' }
+    ports: ['127.0.0.1:3101:3000']
+
+  customers:
+    <<: *demo-server
+    command: ['node', 'src/main.ts', 'customers']
+    environment: { ALLOWED_HOSTS: 'customers,localhost,127.0.0.1' }
+    ports: ['127.0.0.1:3102:3000']
+
+volumes:
+  pgdata:

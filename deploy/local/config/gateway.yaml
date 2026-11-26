@@ -15,6 +15,9 @@ upstreamAuth:
   tokenUrl: http://keycloak:8080/realms/procura/protocol/openid-connect/token
   clientId: procura-gateway
 
+# Authorization policy (hot-reloaded on change). Relative to this file.
+policyFile: policy.yaml
+
 upstreams:
   - name: notes
     url: http://notes:3000/mcp

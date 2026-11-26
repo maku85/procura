@@ -93,7 +93,7 @@ describe('gateway container', () => {
     expect(metadata.authorization_servers).toEqual(['http://localhost:8080/realms/procura']);
   });
 
-  it('agent for alice: aggregates both upstreams and forwards calls with its own credentials', async () => {
+  it('agent for alice: sees and calls what the policy allows, via both upstreams', async () => {
     const client = await gatewayClient(await delegatedToken('agent-support', 'alice'));
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name)).toEqual([
@@ -108,10 +108,21 @@ describe('gateway container', () => {
     await client.close();
   });
 
-  it('agent alone is authenticated too (authorization comes in M3)', async () => {
-    const client = await gatewayClient(await agentToken('agent-ops'));
-    const result = await client.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } });
-    expect(JSON.stringify(result.content)).toContain('Welcome');
+  it('agent alone: reads allowed, writes denied with the policy reason', async () => {
+    const client = await gatewayClient(await agentToken('agent-support'));
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['notes__read_note']);
+    const read = await client.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } });
+    expect(JSON.stringify(read.content)).toContain('Welcome');
+    const del = await client.callTool({ name: 'notes__delete_note', arguments: { id: 'n1' } });
+    expect(del.isError).toBe(true);
+    expect(JSON.stringify(del.content)).toContain('Write operations require a delegated human user');
+    await client.close();
+  });
+
+  it('user-based rule: agent-support for bob cannot read customers', async () => {
+    const client = await gatewayClient(await delegatedToken('agent-support', 'bob'));
+    const result = await client.callTool({ name: 'customers__search', arguments: { query: 'a' } });
+    expect(JSON.stringify(result.content)).toContain('bob is not authorized to access customer data');
     await client.close();
   });
 });

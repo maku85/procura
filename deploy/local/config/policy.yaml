@@ -1,0 +1,49 @@
+# procura demo policy. Deny-overrides: any matching deny wins, then any matching allow, else deny.
+# Rule order does not matter. Hot-reloaded on save; an invalid file is rejected and the previous policy stays.
+#
+#   agents: any | [client ids]
+#   users:  any (a delegated user is required) | none (agent acting alone) | [usernames]
+#   tools:  globs over namespaced names (<upstream>__<tool>), `*` = any characters
+#   args:   optional, all must hold: { <arg>: { equals: v } | { in: [v, ...] } | { matches: regex } }
+version: 1
+default: deny
+rules:
+  - id: support-agent-reads-customers
+    agents: [agent-support]
+    users: any
+    tools: ['customers__get_*', 'customers__search']
+    effect: allow
+
+  - id: agents-manage-notes-for-users
+    agents: [agent-support, agent-ops]
+    users: any
+    tools: ['notes__*']
+    effect: allow
+
+  - id: agents-read-notes-alone
+    agents: any
+    users: none
+    tools: ['notes__read_note']
+    effect: allow
+
+  - id: no-writes-without-user
+    agents: any
+    users: none
+    tools: ['*__create_*', '*__update_*', '*__delete_*']
+    effect: deny
+    reason: 'Write operations require a delegated human user'
+
+  - id: bob-no-customer-data
+    agents: any
+    users: [bob]
+    tools: ['customers__*']
+    effect: deny
+    reason: 'bob is not authorized to access customer data'
+
+  - id: restricted-customer
+    agents: any
+    users: any
+    tools: ['customers__get_customer']
+    args: { id: { in: [c3] } }
+    effect: deny
+    reason: 'Customer c3 is under legal hold'

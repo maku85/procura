@@ -33,6 +33,8 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@22.20.7)(vite@8.3.8(@types/node@22.20.7)(yaml@2.9.1))
 
+  packages/demo-agent: {}
+
   packages/demo-servers:
     dependencies:
       '@modelcontextprotocol/node':
@@ -41,6 +43,9 @@ importers:
       '@modelcontextprotocol/server':
         specifier: 2.4.0
         version: 2.4.0
+      jose:
+        specifier: ^6.2.18
+        version: 6.2.18
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -66,6 +71,9 @@ importers:
       fastify:
         specifier: ^5.12.8
         version: 5.12.8
+      jose:
+        specifier: ^6.2.18
+        version: 6.2.18
       yaml:
         specifier: ^2.9.1
         version: 2.9.1

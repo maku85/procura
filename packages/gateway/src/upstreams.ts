@@ -1,4 +1,4 @@
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { Client, StreamableHTTPClientTransport, type AuthProvider } from '@modelcontextprotocol/client';
 import { ProtocolError, ProtocolErrorCode, type Tool } from '@modelcontextprotocol/server';
 import type { FastifyBaseLogger } from 'fastify';
 import type { UpstreamConfig } from './config.ts';
@@ -16,18 +16,24 @@ export function splitToolName(name: string): { upstream: string; tool: string } 
 export class Upstreams {
   readonly #configs: UpstreamConfig[];
   readonly #log: FastifyBaseLogger;
+  readonly #authProvider: AuthProvider | undefined;
   readonly #clients = new Map<string, Promise<Client>>();
 
-  constructor(configs: UpstreamConfig[], log: FastifyBaseLogger) {
+  constructor(configs: UpstreamConfig[], log: FastifyBaseLogger, authProvider?: AuthProvider) {
     this.#configs = configs;
     this.#log = log;
+    this.#authProvider = authProvider;
   }
 
   #client(upstream: UpstreamConfig): Promise<Client> {
     let client = this.#clients.get(upstream.name);
     if (!client) {
       const c = new Client({ name: 'procura', version: '0.0.0' });
-      client = c.connect(new StreamableHTTPClientTransport(new URL(upstream.url))).then(() => c);
+      const transport = new StreamableHTTPClientTransport(
+        new URL(upstream.url),
+        this.#authProvider ? { authProvider: this.#authProvider } : {},
+      );
+      client = c.connect(transport).then(() => c);
       // A failed connect is not cached: the next request retries.
       client.catch(() => this.#clients.delete(upstream.name));
       this.#clients.set(upstream.name, client);

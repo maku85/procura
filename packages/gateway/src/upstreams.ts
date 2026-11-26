@@ -1,0 +1,83 @@
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { ProtocolError, ProtocolErrorCode, type Tool } from '@modelcontextprotocol/server';
+import type { FastifyBaseLogger } from 'fastify';
+import type { UpstreamConfig } from './config.ts';
+
+export const SEPARATOR = '__';
+
+/** `notes__read_note` → `{ upstream: 'notes', tool: 'read_note' }`. Splits on the first separator only. */
+export function splitToolName(name: string): { upstream: string; tool: string } | undefined {
+  const i = name.indexOf(SEPARATOR);
+  if (i <= 0 || i + SEPARATOR.length === name.length) return undefined;
+  return { upstream: name.slice(0, i), tool: name.slice(i + SEPARATOR.length) };
+}
+
+/** MCP client side of the gateway: one client per configured upstream, connected lazily. */
+export class Upstreams {
+  readonly #configs: UpstreamConfig[];
+  readonly #log: FastifyBaseLogger;
+  readonly #clients = new Map<string, Promise<Client>>();
+
+  constructor(configs: UpstreamConfig[], log: FastifyBaseLogger) {
+    this.#configs = configs;
+    this.#log = log;
+  }
+
+  #client(upstream: UpstreamConfig): Promise<Client> {
+    let client = this.#clients.get(upstream.name);
+    if (!client) {
+      const c = new Client({ name: 'procura', version: '0.0.0' });
+      client = c.connect(new StreamableHTTPClientTransport(new URL(upstream.url))).then(() => c);
+      // A failed connect is not cached: the next request retries.
+      client.catch(() => this.#clients.delete(upstream.name));
+      this.#clients.set(upstream.name, client);
+    }
+    return client;
+  }
+
+  /** All upstream tools, namespaced, in config order. An unreachable upstream is skipped, not fatal. */
+  async listTools(): Promise<Tool[]> {
+    const results = await Promise.allSettled(
+      this.#configs.map(async (upstream) => {
+        const client = await this.#client(upstream);
+        const tools: Tool[] = [];
+        let cursor: string | undefined;
+        do {
+          const page = await client.listTools(cursor ? { cursor } : {});
+          tools.push(...page.tools);
+          cursor = page.nextCursor;
+        } while (cursor);
+        return tools.map((t) => ({ ...t, name: `${upstream.name}${SEPARATOR}${t.name}` }));
+      }),
+    );
+    return results.flatMap((r, i) => {
+      if (r.status === 'fulfilled') return r.value;
+      this.#log.warn(
+        { upstream: this.#configs[i]?.name, err: errorMessage(r.reason) },
+        'upstream tools/list failed',
+      );
+      return [];
+    });
+  }
+
+  async callTool(name: string, args: Record<string, unknown> | undefined) {
+    const parsed = splitToolName(name);
+    const upstream = parsed && this.#configs.find((u) => u.name === parsed.upstream);
+    if (!parsed || !upstream)
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${name}`);
+    try {
+      const client = await this.#client(upstream);
+      return await client.callTool({ name: parsed.tool, arguments: args ?? {} });
+    } catch (err) {
+      if (err instanceof ProtocolError) throw err; // the upstream answered: pass its error through unchanged
+      // Never log arguments here: they are unredacted until M5.
+      this.#log.error(
+        { upstream: upstream.name, tool: parsed.tool, err: errorMessage(err) },
+        'upstream call failed',
+      );
+      throw new ProtocolError(ProtocolErrorCode.InternalError, `Upstream ${upstream.name} unavailable`);
+    }
+  }
+}
+
+const errorMessage = (err: unknown) => (err instanceof Error ? err.message : String(err));

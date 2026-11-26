@@ -10,5 +10,8 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.4.0"
+  },
+  "exports": {
+    "./*": "./src/*.ts"
   }
 }

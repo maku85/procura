@@ -14,6 +14,7 @@ import { serve } from '@procura/demo-servers/serve';
 import { buildApp } from '../src/app.ts';
 import { ConfigSchema } from '../src/config.ts';
 import { startFakeIdp, type FakeIdp } from './fake-idp.ts';
+import { MemoryAuditSink } from './memory-audit.ts';
 
 const url = (server: HttpServer) => `http://localhost:${(server.address() as AddressInfo).port}/mcp`;
 
@@ -25,6 +26,7 @@ let gatewayUrl: string;
 let agentToken: string;
 let delegatedToken: string;
 let adminToken: string;
+const audit = new MemoryAuditSink();
 const logs: Record<string, unknown>[] = [];
 const rawLogs: string[] = [];
 
@@ -70,7 +72,7 @@ beforeAll(async () => {
       cb();
     },
   });
-  app = buildApp(config, { level: 'info', stream });
+  app = buildApp(config, { audit, inputHashKey: 'test-key', logger: { level: 'info', stream } });
   await app.listen({ host: '127.0.0.1', port: 0 });
   gatewayUrl = `http://localhost:${(app.server.address() as AddressInfo).port}/mcp`;
   agentToken = await idp.sign({ sub: 'sa-ops', azp: 'agent-ops', client_id: 'agent-ops', jti: 'tok-1' });
@@ -292,6 +294,99 @@ describe('authorization (shipped demo policy)', () => {
         policyVersion: expect.stringMatching(/^[0-9a-f]{12}$/) as unknown,
       }),
     );
+  });
+});
+
+describe('audit trail', () => {
+  const lastCall = () => audit.events.filter((e) => e.eventType === 'tool_call').at(-1);
+
+  it('records the policy loaded at startup', () => {
+    expect(audit.events[0]).toMatchObject({
+      eventType: 'policy_reload',
+      reason: 'loaded at startup',
+      outcome: 'success',
+    });
+  });
+
+  it('records an allowed call with identity, decision, outcome and latency, but never the raw input', async () => {
+    const client = await connect(delegatedToken);
+    await client.callTool({
+      name: 'notes__create_note',
+      arguments: { title: 'secret-title-xyz', body: 'b' },
+    });
+    await client.close();
+    const e = lastCall();
+    expect(e).toMatchObject({
+      agentId: 'agent-support',
+      userId: 'alice-uuid',
+      userName: 'alice',
+      upstream: 'notes',
+      tool: 'notes__create_note',
+      decision: 'allow',
+      policyRuleId: 'agents-manage-notes-for-users',
+      outcome: 'success',
+      errorCode: null,
+      inputRedacted: null,
+      inputHash: expect.stringMatching(/^[0-9a-f]{64}$/) as unknown,
+      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown,
+    });
+    expect(e?.latencyMs).toBeGreaterThanOrEqual(0);
+    expect(JSON.stringify(e)).not.toContain('secret-title-xyz');
+  });
+
+  it('records a denied call with rule and reason and no outcome (never forwarded)', async () => {
+    const client = await connect(agentToken);
+    await client.callTool({ name: 'notes__delete_note', arguments: { id: 'n1' } });
+    await client.close();
+    expect(lastCall()).toMatchObject({
+      agentId: 'agent-ops',
+      userId: null,
+      decision: 'deny',
+      policyRuleId: 'no-writes-without-user',
+      reason: 'Write operations require a delegated human user',
+      outcome: null,
+      tokenId: 'tok-1',
+    });
+  });
+
+  it('records tool errors and upstream failures as error outcomes', async () => {
+    const client = await connect(adminToken);
+    await client.callTool({ name: 'notes__read_note', arguments: { id: 'nope' } });
+    expect(lastCall()).toMatchObject({ decision: 'allow', outcome: 'error', errorCode: 'tool_error' });
+    await expect(client.callTool({ name: 'down__x', arguments: {} })).rejects.toThrow();
+    expect(lastCall()).toMatchObject({
+      tool: 'down__x',
+      upstream: 'down',
+      outcome: 'error',
+      errorCode: '-32603',
+    });
+    await client.close();
+  });
+
+  it('identical inputs share an input hash, different inputs do not', async () => {
+    const client = await connect(adminToken);
+    const hashOf = async (id: string) => {
+      await client.callTool({ name: 'notes__read_note', arguments: { id } });
+      return lastCall()?.inputHash;
+    };
+    expect(await hashOf('n1')).toBe(await hashOf('n1'));
+    expect(await hashOf('n1')).not.toBe(await hashOf('n2'));
+    await client.close();
+  });
+
+  it('fails the call when the audit log cannot be written', async () => {
+    const client = await connect(adminToken);
+    audit.failing = true;
+    try {
+      await expect(
+        client.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } }),
+      ).rejects.toMatchObject({
+        message: expect.stringContaining('Audit log unavailable') as unknown,
+      });
+    } finally {
+      audit.failing = false;
+      await client.close();
+    }
   });
 });
 

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyBaseLogger, type FastifyReply } from 'fastify';
 import { createRemoteJWKSet } from 'jose';
 // The SDK tags low-level `Server` @deprecated "except for advanced use cases": a proxy forwarding tools it only
@@ -6,30 +7,68 @@ import { createRemoteJWKSet } from 'jose';
 import {
   createMcpHandler,
   getOAuthProtectedResourceMetadataUrl,
+  ProtocolError,
   Server,
   type AuthInfo,
 } from '@modelcontextprotocol/server';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { hostHeaderValidation, originValidation } from '@modelcontextprotocol/fastify';
+import { inputHash, type AuditEvent } from './audit/chain.ts';
+import type { AuditSink } from './audit/postgres.ts';
 import { AuthError, bearerToken, createVerifier, type Identity } from './authn.ts';
 import type { Config } from './config.ts';
 import type { PolicyEngine } from './policy.ts';
 import { PolicyStore } from './policy-store.ts';
 import { clientCredentialsProvider } from './upstream-auth.ts';
-import { Upstreams } from './upstreams.ts';
+import { splitToolName, Upstreams } from './upstreams.ts';
 
 type Log = FastifyBaseLogger;
+
+/** Per-request context handed from the HTTP layer to the MCP handlers. */
+export interface CallContext {
+  identity: Identity;
+  requestId: string;
+  policy: PolicyEngine;
+}
+
+export interface GatewayDeps {
+  upstreams: Upstreams;
+  audit: AuditSink;
+  inputHashKey: string;
+  log: Log;
+}
+
+const EMPTY_EVENT = {
+  traceId: null,
+  requestId: null,
+  agentId: null,
+  userId: null,
+  userName: null,
+  tokenId: null,
+  upstream: null,
+  tool: null,
+  decision: null,
+  policyRuleId: null,
+  policyVersion: null,
+  reason: null,
+  inputRedacted: null, // shortcut: stays null until redaction (M5) can make it safe to store
+  inputHash: null,
+  outputRedacted: null,
+  outcome: null,
+  errorCode: null,
+  latencyMs: null,
+  quotaRemaining: null,
+} satisfies Omit<AuditEvent, 'occurredAt' | 'eventType'>;
 
 /**
  * MCP server side of the gateway, built per request for one authenticated identity and one policy snapshot
  * (a hot reload never changes the policy halfway through a request).
  */
 export function createGatewayServer(
-  upstreams: Upstreams,
-  identity: Identity,
-  policy: PolicyEngine,
-  log: Log,
+  { upstreams, audit, inputHashKey, log }: GatewayDeps,
+  ctx: CallContext,
 ): Server {
+  const { identity, policy } = ctx;
   const server = new Server({ name: 'procura', version: '0.0.0' }, { capabilities: { tools: {} } });
 
   // Agents only see what they may call.
@@ -40,24 +79,56 @@ export function createGatewayServer(
   });
 
   server.setRequestHandler('tools/call', async (request) => {
+    const started = performance.now();
     const { name } = request.params;
     // `{}`, never undefined: undefined means "listing" to the policy engine and would skip conditional denies.
     const args = request.params.arguments ?? {};
     const decision = await policy.evaluate({ identity, tool: name, args });
-    log.info(
-      {
-        agentId: identity.agentId,
-        userId: identity.userId,
-        userName: identity.userName,
-        tool: name,
-        decision: decision.effect,
-        ruleId: decision.ruleId,
-        reason: decision.reason,
-        policyVersion: policy.version,
-      },
-      'tools/call',
-    );
+    const event: AuditEvent = {
+      ...EMPTY_EVENT,
+      occurredAt: new Date().toISOString(),
+      eventType: 'tool_call',
+      requestId: ctx.requestId,
+      agentId: identity.agentId,
+      userId: identity.userId,
+      userName: identity.userName,
+      tokenId: identity.tokenId,
+      upstream: splitToolName(name)?.upstream ?? null,
+      tool: name,
+      decision: decision.effect,
+      policyRuleId: decision.ruleId,
+      policyVersion: policy.version,
+      reason: decision.reason,
+      inputHash: inputHash(inputHashKey, args),
+    };
+    const record = async (outcome: Partial<AuditEvent>) => {
+      const final = { ...event, ...outcome, latencyMs: Math.round(performance.now() - started) };
+      log.info(
+        {
+          agentId: final.agentId,
+          userId: final.userId,
+          userName: final.userName,
+          tool: name,
+          decision: final.decision,
+          ruleId: final.policyRuleId,
+          outcome: final.outcome,
+          policyVersion: final.policyVersion,
+        },
+        'tools/call',
+      );
+      try {
+        await audit.write(final);
+      } catch (err) {
+        log.error(
+          { err: err instanceof Error ? err.message : String(err), tool: name },
+          'audit write failed',
+        );
+        throw new ProtocolError(-32603, 'Audit log unavailable');
+      }
+    };
+
     if (decision.effect === 'deny') {
+      await record({});
       // A tool result, not a protocol error: the model sees why and can tell the user instead of retrying.
       const rule = decision.ruleId ? ` (rule ${decision.ruleId})` : '';
       return {
@@ -65,7 +136,18 @@ export function createGatewayServer(
         content: [{ type: 'text' as const, text: `Denied by policy${rule}: ${decision.reason}` }],
       };
     }
-    return upstreams.callTool(name, args);
+    let result;
+    try {
+      result = await upstreams.callTool(name, args);
+    } catch (err) {
+      await record({
+        outcome: 'error',
+        errorCode: err instanceof ProtocolError ? String(err.code) : 'internal',
+      });
+      throw err;
+    }
+    await record(result.isError ? { outcome: 'error', errorCode: 'tool_error' } : { outcome: 'success' });
+    return result;
   });
   return server;
 }
@@ -73,8 +155,16 @@ export function createGatewayServer(
 
 export type LoggerOptions = false | { level?: string; stream?: { write(msg: string): void } };
 
-export function buildApp(config: Config, loggerOptions: LoggerOptions = {}) {
+export interface BuildOptions {
+  audit: AuditSink;
+  /** Key for the HMAC of tool inputs stored in the audit log. */
+  inputHashKey: string;
+  logger?: LoggerOptions;
+}
+
+export function buildApp(config: Config, { audit, inputHashKey, logger: loggerOptions = {} }: BuildOptions) {
   const app = Fastify({
+    genReqId: () => randomUUID(), // request ids end up in the audit log: unique across restarts
     logger: loggerOptions && {
       ...loggerOptions,
       redact: ['req.headers.authorization', 'headers.authorization'],
@@ -89,10 +179,31 @@ export function buildApp(config: Config, loggerOptions: LoggerOptions = {}) {
     audience: config.auth.audience,
     jwks: createRemoteJWKSet(new URL(config.auth.jwksUrl)),
   });
-  const policies = new PolicyStore(config.policyFile, app.log);
-  app.addHook('onClose', (_app, done) => {
+  const policies = new PolicyStore(config.policyFile, app.log, {
+    onChange: ({ version, previousVersion, error }) => {
+      const event: AuditEvent = {
+        ...EMPTY_EVENT,
+        occurredAt: new Date().toISOString(),
+        eventType: 'policy_reload',
+        policyVersion: version,
+        reason: error
+          ? `rejected invalid policy file, kept ${version}: ${error.slice(0, 500)}`
+          : previousVersion
+            ? `reloaded, previous ${previousVersion}`
+            : 'loaded at startup',
+        outcome: error ? 'error' : 'success',
+      };
+      audit.write(event).catch((err: unknown) => {
+        app.log.error(
+          { err: err instanceof Error ? err.message : String(err) },
+          'audit write failed (policy event)',
+        );
+      });
+    },
+  });
+  app.addHook('onClose', async () => {
     policies.close();
-    done();
+    await audit.close();
   });
   const upstreams = new Upstreams(
     config.upstreams,
@@ -103,7 +214,11 @@ export function buildApp(config: Config, loggerOptions: LoggerOptions = {}) {
     createMcpHandler(({ authInfo }) => {
       const identity = authInfo?.extra?.identity as Identity | undefined;
       if (!identity) throw new Error('unauthenticated request reached the MCP handler'); // unreachable by design
-      return createGatewayServer(upstreams, identity, policies.engine, app.log);
+      const requestId = authInfo?.extra?.requestId as string;
+      return createGatewayServer(
+        { upstreams, audit, inputHashKey, log: app.log },
+        { identity, requestId, policy: policies.engine },
+      );
     }),
   );
 
@@ -150,7 +265,7 @@ export function buildApp(config: Config, loggerOptions: LoggerOptions = {}) {
         clientId: identity.agentId,
         scopes: identity.scopes,
         expiresAt: identity.expiresAt,
-        extra: { identity },
+        extra: { identity, requestId: request.id },
       };
       Object.assign(request.raw, { auth });
       reply.hijack(); // the MCP handler writes the raw response itself

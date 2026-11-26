@@ -12,4 +12,6 @@ export default tseslint.config(
     },
   },
   { files: ['**/*.js'], extends: [tseslint.configs.disableTypeChecked] },
+  // Tests index into arrays they just built; `!` there is clearer than defensive branches.
+  { files: ['**/test/**', 'tests/**'], rules: { '@typescript-eslint/no-non-null-assertion': 'off' } },
 );

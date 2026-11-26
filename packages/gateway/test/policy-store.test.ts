@@ -34,10 +34,31 @@ describe('PolicyStore', () => {
     expect(() => new PolicyStore(setup('version: 1\ndefault: allow\nrules: []'), log())).toThrow();
   });
 
+  it('reports the startup load, a reload and a rejected reload to onChange (for the audit trail)', async () => {
+    const path = setup(allow('a__*'));
+    const onChange = vi.fn();
+    store = new PolicyStore(path, log(), { pollMs: 20, onChange });
+    const v1 = store.engine.version;
+    expect(onChange).toHaveBeenLastCalledWith({ version: v1, previousVersion: null });
+    writeFileSync(path, allow('b__*'));
+    await vi.waitFor(() => {
+      expect(onChange).toHaveBeenCalledTimes(2);
+    });
+    const v2 = store.engine.version;
+    expect(onChange).toHaveBeenLastCalledWith({ version: v2, previousVersion: v1 });
+    writeFileSync(path, 'nope: [');
+    await vi.waitFor(() => {
+      expect(onChange).toHaveBeenCalledTimes(3);
+    });
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ version: v2, previousVersion: v2, error: expect.any(String) as unknown }),
+    );
+  });
+
   it('hot-reloads a changed file and logs the new version', async () => {
     const path = setup(allow('a__*'));
     const l = log();
-    store = new PolicyStore(path, l, 20);
+    store = new PolicyStore(path, l, { pollMs: 20 });
     const before = store.engine.version;
     writeFileSync(path, allow('b__*'));
     await vi.waitFor(() => {
@@ -53,7 +74,7 @@ describe('PolicyStore', () => {
   it('keeps the last good policy when the new file is invalid', async () => {
     const path = setup(allow('a__*'));
     const l = log();
-    store = new PolicyStore(path, l, 20);
+    store = new PolicyStore(path, l, { pollMs: 20 });
     const before = store.engine.version;
     writeFileSync(path, 'version: 1\ndefault: deny\nrules:\n  - id: BAD ID\n');
     await vi.waitFor(() => {

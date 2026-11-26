@@ -1,0 +1,9 @@
+# procura gateway configuration (validated with zod at startup).
+host: 0.0.0.0 # inside the container; Compose publishes it on 127.0.0.1 only
+port: 3000
+allowedHosts: [localhost, 127.0.0.1, gateway]
+upstreams:
+  - name: notes
+    url: http://notes:3000/mcp
+  - name: customers
+    url: http://customers:3000/mcp

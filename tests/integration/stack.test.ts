@@ -82,3 +82,21 @@ describe.each([
     await client.close();
   });
 });
+
+describe('gateway container', () => {
+  it('aggregates both upstreams and forwards calls', async () => {
+    const client = new Client({ name: 'it', version: '0.0.0' });
+    await client.connect(new StreamableHTTPClientTransport(new URL('http://localhost:3000/mcp')));
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name)).toEqual([
+      'notes__read_note',
+      'notes__create_note',
+      'notes__delete_note',
+      'customers__get_customer',
+      'customers__search',
+    ]);
+    const result = await client.callTool({ name: 'customers__search', arguments: { query: 'mia' } });
+    expect(JSON.stringify(result.content)).toContain('Mia Verdi');
+    await client.close();
+  });
+});

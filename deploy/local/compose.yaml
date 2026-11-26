@@ -9,6 +9,21 @@ x-demo-server: &demo-server
     retries: 10
 
 services:
+  gateway:
+    build: { context: ../.., args: { PKG: gateway } }
+    command: ['node', 'src/main.ts']
+    restart: unless-stopped
+    environment: { PROCURA_CONFIG: /config/gateway.yaml }
+    volumes: ['./config:/config:ro']
+    ports: ['127.0.0.1:3000:3000']
+    depends_on:
+      notes: { condition: service_healthy }
+      customers: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/healthz']
+      interval: 5s
+      retries: 10
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
     command: ['start-dev', '--import-realm']

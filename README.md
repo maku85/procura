@@ -1,7 +1,7 @@
 # procura
 
 Identity-aware gateway for the Model Context Protocol: every tool call is authenticated, attributed to the human
-it acts for, authorized by versioned policy, and audited. **Work in progress** (milestone M4: append-only audit log; redaction comes in M5).
+it acts for, authorized by versioned policy, and audited. **Work in progress** (milestone M5: redaction and secret detection; quotas come in M6).
 
 Targets MCP spec **2026-07-28** with the official TypeScript SDK v2 (`@modelcontextprotocol/server` / `client` 2.4.0).
 
@@ -100,10 +100,36 @@ How it resists tampering:
   deleting, inserting or reordering rows breaks `make audit-verify`, even if the attacker recomputes the edited
   row's hash. **Limit:** deleting the newest rows is not detectable from the table alone; keep a copy of the
   printed head hash elsewhere to catch that.
-- **No raw inputs:** `input_hash` is an HMAC (key `AUDIT_HASH_KEY`), so low-entropy inputs cannot be recovered by
-  brute force. Redacted input/output columns stay empty until redaction lands (M5).
+- **No raw payloads:** `input_redacted` and `output_redacted` hold fully redacted copies (output capped at 4 KB);
+  `input_hash` is an HMAC (key `AUDIT_HASH_KEY`), so low-entropy inputs cannot be recovered by brute force.
 - **Fail closed on writes:** if the audit row cannot be written, the client gets an error. Known gap: for an
   allowed call the upstream has already run by then.
+
+## Redaction and secret detection
+
+Configured under `redaction:` in [gateway.yaml](deploy/local/config/gateway.yaml). Built-in detectors:
+
+| Detector         | Matches                                                        | Default input | Default output |
+| ---------------- | -------------------------------------------------------------- | ------------- | -------------- |
+| `private_key`    | PEM private keys (also truncated ones)                         | block         | redact         |
+| `aws_access_key` | `AKIA…` / `ASIA…` access key ids                               | block         | redact         |
+| `jwt`            | `eyJ….eyJ….…`                                                  | block         | redact         |
+| `bearer_token`   | `Bearer <token>`                                               | block         | redact         |
+| `api_key`        | known prefixes: `sk-`, `ghp_`/`gho_`/…, `github_pat_`, `xox?-` | block         | redact         |
+| `iban`           | IBANs that pass the mod-97 checksum                            | allow         | redact         |
+| `email`          | email addresses                                                | allow         | redact         |
+| `phone`          | international numbers (`+CC …`, 8–15 digits)                   | allow         | redact         |
+
+Add your own with `custom: [{ name, pattern, input, output }]`.
+
+- **Inputs** are inspected before policy evaluation: `block` denies the call (audited as `redaction:<detector>`,
+  the message names the kind of secret, never its value); inputs are never rewritten, since that would silently
+  break legitimate calls.
+- **Outputs** (results, structured content and upstream error messages) are rewritten to `[REDACTED:<detector>]`
+  before they leave the gateway; `block` replaces the whole result with an error.
+- **Logs and audit copies** are always fully redacted, regardless of the actions above.
+- Detection is pattern-based: it misses secrets with no recognizable shape (a random password) and PII in local
+  formats (national phone numbers). It is a safety net, not a guarantee.
 
 ## Use with Claude Code
 

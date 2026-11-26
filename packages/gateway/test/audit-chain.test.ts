@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import {
+  canonicalJson,
+  computeRowHash,
+  GENESIS_HASH,
+  inputHash,
+  verifyChain,
+  type AuditEvent,
+  type ChainedRow,
+} from '../src/audit/chain.ts';
+
+const event = (i: number, extra: Partial<AuditEvent> = {}): AuditEvent => ({
+  occurredAt: new Date(Date.UTC(2026, 10, 26, 12, 0, i)).toISOString(),
+  eventType: 'tool_call',
+  traceId: null,
+  requestId: `r${i}`,
+  agentId: 'agent-support',
+  userId: 'alice-uuid',
+  userName: 'alice',
+  tokenId: null,
+  upstream: 'notes',
+  tool: 'notes__read_note',
+  decision: 'allow',
+  policyRuleId: 'r',
+  policyVersion: 'abc',
+  reason: 'ok',
+  inputRedacted: null,
+  inputHash: 'h',
+  outputRedacted: { b: 1, a: [1, { d: 2, c: 3 }] },
+  outcome: 'success',
+  errorCode: null,
+  latencyMs: 12,
+  quotaRemaining: null,
+  ...extra,
+});
+
+function chain(n: number): ChainedRow[] {
+  const rows: ChainedRow[] = [];
+  let prev = GENESIS_HASH;
+  for (let i = 1; i <= n; i++) {
+    const e = event(i);
+    const rowHash = computeRowHash(prev, e);
+    rows.push({ id: i, event: e, prevHash: prev, rowHash });
+    prev = rowHash;
+  }
+  return rows;
+}
+
+describe('canonicalJson', () => {
+  it('is independent of key order (jsonb reorders keys)', () => {
+    expect(canonicalJson({ b: 1, a: { d: 2, c: [3, { f: 1, e: 2 }] } })).toBe(
+      canonicalJson({ a: { c: [3, { e: 2, f: 1 }], d: 2 }, b: 1 }),
+    );
+    expect(canonicalJson({ b: 1, a: null })).toBe('{"a":null,"b":1}');
+  });
+});
+
+describe('inputHash', () => {
+  it('is keyed: the same input hashes differently under another key, and is key-order independent', () => {
+    expect(inputHash('k1', { a: 1, b: 2 })).toBe(inputHash('k1', { b: 2, a: 1 }));
+    expect(inputHash('k1', { a: 1 })).not.toBe(inputHash('k2', { a: 1 }));
+  });
+});
+
+describe('verifyChain', () => {
+  it('accepts an intact chain and an empty one', () => {
+    expect(verifyChain(chain(5))).toMatchObject({ ok: true, rows: 5 });
+    expect(verifyChain([])).toEqual({ ok: true, rows: 0, head: GENESIS_HASH });
+  });
+
+  it('accepts jsonb read back with different key order', () => {
+    const rows = chain(2);
+    rows[0] = { ...rows[0]!, event: { ...rows[0]!.event, outputRedacted: { a: [1, { c: 3, d: 2 }], b: 1 } } };
+    expect(verifyChain(rows).ok).toBe(true);
+  });
+
+  it('detects an edited field', () => {
+    const rows = chain(5);
+    rows[2] = { ...rows[2]!, event: { ...rows[2]!.event, decision: 'deny' } };
+    expect(verifyChain(rows)).toMatchObject({
+      ok: false,
+      brokenAtId: 3,
+      problem: 'row content does not match row_hash',
+    });
+  });
+
+  it('detects an edit even when the attacker recomputes that row hash', () => {
+    const rows = chain(5);
+    const forged = { ...rows[2]!.event, userName: 'bob' };
+    rows[2] = { ...rows[2]!, event: forged, rowHash: computeRowHash(rows[2]!.prevHash, forged) };
+    expect(verifyChain(rows)).toMatchObject({ ok: false, brokenAtId: 4 });
+  });
+
+  it('detects a deleted row in the middle', () => {
+    const rows = chain(5);
+    rows.splice(1, 1);
+    expect(verifyChain(rows)).toMatchObject({ ok: false, brokenAtId: 3 });
+  });
+
+  it('detects reordering', () => {
+    const rows = chain(4);
+    [rows[1], rows[2]] = [rows[2]!, rows[1]!];
+    expect(verifyChain(rows).ok).toBe(false);
+  });
+
+  it('cannot detect truncation of the newest rows (documented limit): the head changes instead', () => {
+    const full = verifyChain(chain(5));
+    const truncated = verifyChain(chain(5).slice(0, 3));
+    expect(truncated.ok).toBe(true);
+    expect(full.ok && truncated.ok && full.head !== truncated.head).toBe(true);
+  });
+});

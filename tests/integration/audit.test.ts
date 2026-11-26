@@ -17,7 +17,7 @@ async function asRole(connectionString: string, sql: string) {
   const client = new pg.Client({ connectionString });
   await client.connect();
   try {
-    return await client.query(sql);
+    return await client.query<Record<string, unknown>>(sql);
   } finally {
     await client.end();
   }
@@ -30,8 +30,9 @@ async function call(token: string, name: string, args: Record<string, unknown>) 
       authProvider: { token: () => Promise.resolve(token) },
     }),
   );
-  await client.callTool({ name, arguments: args });
+  const result = await client.callTool({ name, arguments: args });
   await client.close();
+  return result as { isError?: boolean; content: { text: string }[] };
 }
 
 const cli = (...args: string[]) =>
@@ -99,6 +100,45 @@ describe('hash chain', () => {
     const pool = new pg.Pool({ connectionString: AUDITOR, max: 1 });
     expect(verifyChain(await readChain(pool)).ok).toBe(true);
     await pool.end();
+  });
+});
+
+describe('redaction end to end', () => {
+  it('scenario 1: PII in a customer record is redacted in the response and in the audit row', async () => {
+    const result = await call(await delegatedToken('agent-support', 'alice'), 'customers__get_customer', {
+      id: 'c2',
+    });
+    const customer = JSON.parse(result.content[0]!.text) as Record<string, string>;
+    expect(customer).toMatchObject({
+      name: 'Luca Bianchi',
+      email: '[REDACTED:email]',
+      iban: '[REDACTED:iban]',
+    });
+    const row = await asRole(
+      AUDITOR,
+      "SELECT output_redacted::text AS o FROM audit_events WHERE tool = 'customers__get_customer' ORDER BY id DESC LIMIT 1",
+    );
+    expect(row.rows[0]?.o).toContain('[REDACTED:iban]');
+    expect(row.rows[0]?.o).not.toContain('DE89370400440532013000');
+  });
+
+  it('scenario 3: agent-ops passes an AWS key and is blocked; the key is nowhere in the database', async () => {
+    const key = 'AKIAIOSFODNN7EXAMPLE';
+    const result = await call(await delegatedToken('agent-ops', 'bob'), 'notes__create_note', {
+      title: 'x',
+      body: key,
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toContain('aws_access_key');
+    const leaked = await asRole(
+      AUDITOR,
+      `SELECT count(*)::int AS n FROM audit_events WHERE audit_events::text LIKE '%${key}%'`,
+    );
+    expect(leaked.rows[0]?.n).toBe(0);
+  });
+
+  it('the chain still verifies with jsonb payloads round-tripped through Postgres', () => {
+    expect(cli('audit', 'verify')).toMatch(/^OK: /);
   });
 });
 

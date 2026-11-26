@@ -15,6 +15,20 @@ upstreamAuth:
   tokenUrl: http://keycloak:8080/realms/procura/protocol/openid-connect/token
   clientId: procura-gateway
 
+# Secret and PII detection. Built-in detectors: private_key, aws_access_key, jwt, bearer_token, api_key
+# (secrets: input block by default), iban, email, phone (PII: input allow by default). Output default: redact.
+# Logs and audit copies are always fully redacted, whatever the actions below.
+#   input:  block | allow            (inputs are never rewritten: that would break legitimate calls)
+#   output: redact | block | allow
+redaction:
+  detectors:
+    private_key: { input: block, output: block } # never return a private key, not even redacted
+  custom: []
+  #  - name: internal_ticket
+  #    pattern: 'TICKET-\d{6}'
+  #    input: allow
+  #    output: redact
+
 # Authorization policy (hot-reloaded on change). Relative to this file.
 policyFile: policy.yaml
 

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { parse } from 'yaml';
 import * as z from 'zod/v4';
+import { RedactionSchema } from './redaction.ts';
 
 // Lowercase words joined by single dashes: no underscores, so an upstream name can never contain the `__` separator.
 const UpstreamName = z
@@ -30,6 +31,8 @@ export const ConfigSchema = z.object({
       clientSecret: z.string().min(1, 'set PROCURA_UPSTREAM_CLIENT_SECRET'),
     })
     .optional(),
+  /** Secret/PII detectors and their per-direction actions; defaults apply when omitted. */
+  redaction: RedactionSchema,
   /** YAML policy file; relative paths resolve against the config file's directory. Hot-reloaded. */
   policyFile: z.string().min(1),
   upstreams: z

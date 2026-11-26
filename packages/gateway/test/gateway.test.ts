@@ -11,6 +11,7 @@ import { StreamableHTTPClientTransport as LegacyTransport } from '@modelcontextp
 import { createCustomersServer } from '@procura/demo-servers/customers';
 import { createNotesServer } from '@procura/demo-servers/notes';
 import { serve } from '@procura/demo-servers/serve';
+import { ProtocolError, Server } from '@modelcontextprotocol/server';
 import { buildApp } from '../src/app.ts';
 import { ConfigSchema } from '../src/config.ts';
 import { startFakeIdp, type FakeIdp } from './fake-idp.ts';
@@ -21,6 +22,7 @@ const url = (server: HttpServer) => `http://localhost:${(server.address() as Add
 let idp: FakeIdp;
 let notes: HttpServer;
 let customers: HttpServer;
+let faulty: HttpServer;
 let app: ReturnType<typeof buildApp>;
 let gatewayUrl: string;
 let agentToken: string;
@@ -45,6 +47,22 @@ beforeAll(async () => {
   const upstreamAuth = (audience: string) => ({ issuer: idp.issuer, audience, jwks: idp.jwks });
   notes = await serve(createNotesServer, 0, ['localhost'], upstreamAuth('notes'));
   customers = await serve(createCustomersServer, 0, ['localhost'], upstreamAuth('customers'));
+  // An upstream whose errors carry PII, to check they are redacted on the way back.
+  faulty = await serve(
+    () => {
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      const server = new Server({ name: 'faulty', version: '0' }, { capabilities: { tools: {} } });
+      server.setRequestHandler('tools/list', () => ({
+        tools: [{ name: 'boom', inputSchema: { type: 'object' as const } }],
+      }));
+      server.setRequestHandler('tools/call', () => {
+        throw new ProtocolError(-32602, 'no account for ada@example.com', { iban: 'GB82WEST12345698765432' });
+      });
+      return server;
+    },
+    0,
+    ['localhost'],
+  );
   // The shipped demo policy, plus a test-only agent allowed everything (to exercise proxying edge cases).
   const policyFile = join(mkdtempSync(join(tmpdir(), 'procura-')), 'policy.yaml');
   writeFileSync(
@@ -62,6 +80,7 @@ beforeAll(async () => {
     upstreams: [
       { name: 'notes', url: url(notes) },
       { name: 'customers', url: url(customers) },
+      { name: 'faulty', url: url(faulty) },
       { name: 'down', url: 'http://127.0.0.1:1/mcp' }, // nothing listens here
     ],
   });
@@ -84,6 +103,7 @@ afterAll(async () => {
   await app.close();
   notes.close();
   customers.close();
+  faulty.close();
   idp.close();
 });
 
@@ -174,6 +194,7 @@ describe('proxying (agent allowed everything)', () => {
       'notes__delete_note',
       'customers__get_customer',
       'customers__search',
+      'faulty__boom',
     ]);
     expect(tools[0]?.inputSchema).toMatchObject({ properties: { id: { type: 'string' } } });
   });
@@ -308,11 +329,11 @@ describe('audit trail', () => {
     });
   });
 
-  it('records an allowed call with identity, decision, outcome and latency, but never the raw input', async () => {
+  it('records an allowed call with identity, decision, outcome, latency and a redacted copy of the input', async () => {
     const client = await connect(delegatedToken);
     await client.callTool({
       name: 'notes__create_note',
-      arguments: { title: 'secret-title-xyz', body: 'b' },
+      arguments: { title: 'call ada@example.com', body: 'b' },
     });
     await client.close();
     const e = lastCall();
@@ -326,12 +347,12 @@ describe('audit trail', () => {
       policyRuleId: 'agents-manage-notes-for-users',
       outcome: 'success',
       errorCode: null,
-      inputRedacted: null,
+      inputRedacted: { title: 'call [REDACTED:email]', body: 'b' },
       inputHash: expect.stringMatching(/^[0-9a-f]{64}$/) as unknown,
       requestId: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown,
     });
     expect(e?.latencyMs).toBeGreaterThanOrEqual(0);
-    expect(JSON.stringify(e)).not.toContain('secret-title-xyz');
+    expect(JSON.stringify(e)).not.toContain('ada@example.com');
   });
 
   it('records a denied call with rule and reason and no outcome (never forwarded)', async () => {
@@ -387,6 +408,80 @@ describe('audit trail', () => {
       audit.failing = false;
       await client.close();
     }
+  });
+});
+
+describe('redaction', () => {
+  it('scenario 1: agent-support for alice reads a customer, PII redacted in the output and the audit copy', async () => {
+    const client = await connect(delegatedToken);
+    const result = await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c1' } });
+    await client.close();
+    expect(JSON.parse(firstText(result))).toEqual({
+      id: 'c1',
+      name: 'Ada Rossi',
+      email: '[REDACTED:email]',
+      iban: '[REDACTED:iban]',
+      phone: '[REDACTED:phone]',
+    });
+    const e = audit.events.at(-1);
+    expect(e).toMatchObject({ tool: 'customers__get_customer', outcome: 'success' });
+    expect(JSON.stringify(e?.outputRedacted)).toContain('[REDACTED:iban]');
+    expect(JSON.stringify(e)).not.toContain('GB82WEST12345698765432');
+  });
+
+  it('scenario 3: an AWS key in the input is blocked before policy and never reaches the upstream', async () => {
+    const client = await connect(
+      await idp.sign({ sub: 'bob-uuid', azp: 'agent-ops', preferred_username: 'bob' }),
+    );
+    const key = 'AKIAIOSFODNN7EXAMPLE';
+    const result = await client.callTool({
+      name: 'notes__create_note',
+      arguments: { title: 'creds', body: `key=${key}` },
+    });
+    await client.close();
+    expect(result.isError).toBe(true);
+    expect(firstText(result)).toBe('Denied: Input contains aws_access_key: blocked by the redaction policy');
+    const e = audit.events.at(-1);
+    expect(e).toMatchObject({
+      agentId: 'agent-ops',
+      userName: 'bob',
+      decision: 'deny',
+      policyRuleId: 'redaction:aws_access_key',
+      outcome: null,
+      inputRedacted: { title: 'creds', body: 'key=[REDACTED:aws_access_key]' },
+    });
+    expect(JSON.stringify(e)).not.toContain(key);
+    expect(rawLogs.join('')).not.toContain(key);
+  });
+
+  it('upstream error messages and data are redacted before reaching the client', async () => {
+    const client = await connect(adminToken);
+    const err = (await client
+      .callTool({ name: 'faulty__boom', arguments: {} })
+      .catch((e: unknown) => e)) as ProtocolError;
+    await client.close();
+    expect(err.code).toBe(-32602);
+    expect(err.message).toContain('no account for [REDACTED:email]');
+    expect(JSON.stringify(err.data)).not.toContain('GB82WEST12345698765432');
+  });
+
+  it('PII in the input is allowed (default) but stored redacted', async () => {
+    const client = await connect(delegatedToken);
+    const result = await client.callTool({
+      name: 'customers__search',
+      arguments: { query: 'ada@example.com' },
+    });
+    await client.close();
+    expect(result.isError).toBeFalsy();
+    expect(audit.events.at(-1)?.inputRedacted).toEqual({ query: '[REDACTED:email]' });
+  });
+
+  it('redacts every log line, including messages and nested objects', () => {
+    app.log.warn({ detail: { contact: 'mia.verdi@example.net' } }, 'leaked AKIAIOSFODNN7EXAMPLE here');
+    const line = rawLogs.findLast((l) => l.includes('leaked'));
+    expect(line).toContain('[REDACTED:email]');
+    expect(line).toContain('leaked [REDACTED:aws_access_key] here');
+    expect(rawLogs.join('')).not.toContain('mia.verdi@example.net');
   });
 });
 

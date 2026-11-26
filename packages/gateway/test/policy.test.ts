@@ -130,6 +130,22 @@ describe('evaluation', () => {
     });
   });
 
+  it('policy regexes never run on oversized strings, and that fails closed both ways (ReDoS bound)', async () => {
+    const long = 'a'.repeat(8193);
+    const allow = policy(
+      `  - id: r\n    agents: any\n    users: none\n    tools: ['*']\n    args: { q: { matches: '^a+$' } }\n    effect: allow\n`,
+    );
+    expect((await allow.evaluate({ identity: id('a'), tool: 'x__y', args: { q: long } })).effect).toBe(
+      'deny',
+    );
+    const deny = policy(
+      `  - id: all\n    agents: any\n    users: none\n    tools: ['*']\n    effect: allow\n` +
+        `  - id: r\n    agents: any\n    users: none\n    tools: ['*']\n    args: { q: { matches: '^b' } }\n    effect: deny\n`,
+    );
+    expect((await deny.evaluate({ identity: id('a'), tool: 'x__y', args: { q: long } })).ruleId).toBe('r');
+    expect((await deny.evaluate({ identity: id('a'), tool: 'x__y', args: { q: 'a' } })).ruleId).toBe('all');
+  });
+
   it('listing mode: conditional allows show the tool, conditional denies do not hide it', async () => {
     const p = policy(
       `  - id: allow-get\n    agents: any\n    users: none\n    tools: ['c__get']\n    args: { id: { equals: c1 } }\n    effect: allow\n` +

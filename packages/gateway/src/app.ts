@@ -19,6 +19,7 @@ import { AuthError, bearerToken, createVerifier, type Identity } from './authn.t
 import type { Config } from './config.ts';
 import type { PolicyEngine } from './policy.ts';
 import { PolicyStore } from './policy-store.ts';
+import { Redactor } from './redaction.ts';
 import { clientCredentialsProvider } from './upstream-auth.ts';
 import { splitToolName, Upstreams } from './upstreams.ts';
 
@@ -35,8 +36,21 @@ export interface GatewayDeps {
   upstreams: Upstreams;
   audit: AuditSink;
   inputHashKey: string;
+  redactor: Redactor;
   log: Log;
 }
+
+const OUTPUT_AUDIT_LIMIT = 4096;
+
+/** Audit copy of a (redacted) output, capped so one huge result cannot bloat the append-only table. */
+function auditOutput(value: unknown): unknown {
+  const json = JSON.stringify(value);
+  return json.length <= OUTPUT_AUDIT_LIMIT
+    ? value
+    : { truncated: true, length: json.length, preview: json.slice(0, OUTPUT_AUDIT_LIMIT) };
+}
+
+const errorResult = (text: string) => ({ isError: true, content: [{ type: 'text' as const, text }] });
 
 const EMPTY_EVENT = {
   traceId: null,
@@ -51,7 +65,7 @@ const EMPTY_EVENT = {
   policyRuleId: null,
   policyVersion: null,
   reason: null,
-  inputRedacted: null, // shortcut: stays null until redaction (M5) can make it safe to store
+  inputRedacted: null,
   inputHash: null,
   outputRedacted: null,
   outcome: null,
@@ -65,7 +79,7 @@ const EMPTY_EVENT = {
  * (a hot reload never changes the policy halfway through a request).
  */
 export function createGatewayServer(
-  { upstreams, audit, inputHashKey, log }: GatewayDeps,
+  { upstreams, audit, inputHashKey, redactor, log }: GatewayDeps,
   ctx: CallContext,
 ): Server {
   const { identity, policy } = ctx;
@@ -83,7 +97,7 @@ export function createGatewayServer(
     const { name } = request.params;
     // `{}`, never undefined: undefined means "listing" to the policy engine and would skip conditional denies.
     const args = request.params.arguments ?? {};
-    const decision = await policy.evaluate({ identity, tool: name, args });
+    const input = redactor.inspectInput(args);
     const event: AuditEvent = {
       ...EMPTY_EVENT,
       occurredAt: new Date().toISOString(),
@@ -95,10 +109,8 @@ export function createGatewayServer(
       tokenId: identity.tokenId,
       upstream: splitToolName(name)?.upstream ?? null,
       tool: name,
-      decision: decision.effect,
-      policyRuleId: decision.ruleId,
       policyVersion: policy.version,
-      reason: decision.reason,
+      inputRedacted: input.redacted,
       inputHash: inputHash(inputHashKey, args),
     };
     const record = async (outcome: Partial<AuditEvent>) => {
@@ -127,27 +139,58 @@ export function createGatewayServer(
       }
     };
 
+    // Secrets in the input stop the call before policy evaluation; the message names the kind, never the value.
+    if (input.blocked.length > 0) {
+      const reason = `Input contains ${input.blocked.join(', ')}: blocked by the redaction policy`;
+      await record({ decision: 'deny', policyRuleId: `redaction:${input.blocked.join(',')}`, reason });
+      return errorResult(`Denied: ${reason}`);
+    }
+
+    const decision = await policy.evaluate({ identity, tool: name, args });
+    const decided = { decision: decision.effect, policyRuleId: decision.ruleId, reason: decision.reason };
     if (decision.effect === 'deny') {
-      await record({});
+      await record(decided);
       // A tool result, not a protocol error: the model sees why and can tell the user instead of retrying.
       const rule = decision.ruleId ? ` (rule ${decision.ruleId})` : '';
-      return {
-        isError: true,
-        content: [{ type: 'text' as const, text: `Denied by policy${rule}: ${decision.reason}` }],
-      };
+      return errorResult(`Denied by policy${rule}: ${decision.reason}`);
     }
+
     let result;
     try {
       result = await upstreams.callTool(name, args);
     } catch (err) {
       await record({
+        ...decided,
         outcome: 'error',
         errorCode: err instanceof ProtocolError ? String(err.code) : 'internal',
       });
+      // Upstream error messages are output too: redact them before they reach the client.
+      if (err instanceof ProtocolError) {
+        const { redacted } = redactor.redact({ message: err.message, data: err.data });
+        throw new ProtocolError(err.code, redacted.message, redacted.data);
+      }
       throw err;
     }
-    await record(result.isError ? { outcome: 'error', errorCode: 'tool_error' } : { outcome: 'success' });
-    return result;
+
+    // Output redaction happens before the result leaves the gateway and before it is audited.
+    const output = redactor.inspectOutput(result);
+    if (output.blocked.length > 0) {
+      const withheld = errorResult(`Output withheld: it contains ${output.blocked.join(', ')}`);
+      await record({
+        ...decided,
+        outcome: 'error',
+        errorCode: 'output_blocked',
+        outputRedacted: auditOutput(withheld),
+      });
+      return withheld;
+    }
+    await record({
+      ...decided,
+      ...(result.isError ? { outcome: 'error', errorCode: 'tool_error' } : { outcome: 'success' }),
+      // Fully redacted for the audit copy, whatever the per-detector output actions are.
+      outputRedacted: auditOutput(redactor.redact(output.redacted).redacted),
+    });
+    return output.redacted;
   });
   return server;
 }
@@ -163,6 +206,7 @@ export interface BuildOptions {
 }
 
 export function buildApp(config: Config, { audit, inputHashKey, logger: loggerOptions = {} }: BuildOptions) {
+  const redactor = new Redactor(config.redaction);
   const app = Fastify({
     genReqId: () => randomUUID(), // request ids end up in the audit log: unique across restarts
     logger: loggerOptions && {
@@ -171,6 +215,15 @@ export function buildApp(config: Config, { audit, inputHashKey, logger: loggerOp
       // Never log query strings: a client may (wrongly) put a token there, and we must not persist it.
       serializers: {
         req: (req: { method: string; url: string }) => ({ method: req.method, path: req.url.split('?')[0] }),
+      },
+      // Every log line goes through the redactor, whatever the caller passed (objects, messages, errors).
+      hooks: {
+        logMethod(args: unknown[], method: (...a: unknown[]) => void) {
+          method.apply(
+            this,
+            args.map((a) => redactor.redact(a).redacted),
+          );
+        },
       },
     },
   });
@@ -216,7 +269,7 @@ export function buildApp(config: Config, { audit, inputHashKey, logger: loggerOp
       if (!identity) throw new Error('unauthenticated request reached the MCP handler'); // unreachable by design
       const requestId = authInfo?.extra?.requestId as string;
       return createGatewayServer(
-        { upstreams, audit, inputHashKey, log: app.log },
+        { upstreams, audit, inputHashKey, redactor, log: app.log },
         { identity, requestId, policy: policies.engine },
       );
     }),

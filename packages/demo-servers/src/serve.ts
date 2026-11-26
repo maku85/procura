@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
-import { createMcpHandler, type McpServer } from '@modelcontextprotocol/server';
+import { createMcpHandler, type McpServerFactory } from '@modelcontextprotocol/server';
 import { hostHeaderValidation, toNodeHandler } from '@modelcontextprotocol/node';
 import { jwtVerify, type JWTVerifyGetKey } from 'jose';
 
@@ -27,7 +27,7 @@ async function authorized(req: IncomingMessage, auth: ServeAuth): Promise<boolea
 
 /** Serves an MCP server factory on POST /mcp (Streamable HTTP, stateless) plus GET /healthz. */
 export function serve(
-  factory: () => McpServer,
+  factory: McpServerFactory,
   port: number,
   allowedHosts: string[],
   auth?: ServeAuth,

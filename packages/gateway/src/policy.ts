@@ -74,10 +74,16 @@ const globToRegExp = (glob: string) =>
       .join('.*')}$`,
   );
 
-function argHolds(value: unknown, cond: ArgCondition): boolean {
+/** Longest string a policy regex runs on: bounds the cost of a badly written pattern (ReDoS) on agent input. */
+export const MAX_MATCH_LENGTH = 8192;
+
+function argHolds(value: unknown, cond: ArgCondition, effect: 'allow' | 'deny'): boolean {
   if ('equals' in cond) return value === cond.equals;
   if ('in' in cond) return cond.in.some((v) => v === value);
-  return typeof value === 'string' && new RegExp(cond.matches, 'u').test(value);
+  if (typeof value !== 'string') return false;
+  // Too long to check safely: fail closed (a deny condition counts as met, an allow condition as not met).
+  if (value.length > MAX_MATCH_LENGTH) return effect === 'deny';
+  return new RegExp(cond.matches, 'u').test(value);
 }
 
 interface CompiledRule extends Rule {
@@ -107,7 +113,7 @@ export class YamlPolicyEngine implements PolicyEngine {
       if (!r.args) return true;
       // Listing: a conditional allow might apply, a conditional deny might not.
       if (listing) return r.effect === 'allow';
-      return Object.entries(r.args).every(([name, cond]) => argHolds(args[name], cond));
+      return Object.entries(r.args).every(([name, cond]) => argHolds(args[name], cond, r.effect));
     });
     const decide = (r: Rule): Decision => ({
       effect: r.effect,

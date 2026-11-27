@@ -108,7 +108,7 @@ export function createGatewayServer(
   ctx: CallContext,
 ): Server {
   const { identity, policy } = ctx;
-  const server = new Server({ name: 'procura', version: '0.0.0' }, { capabilities: { tools: {} } });
+  const server = new Server({ name: 'procura', version: '0.1.0' }, { capabilities: { tools: {} } });
 
   // Agents only see what they may call.
   server.setRequestHandler('tools/list', async () => {

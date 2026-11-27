@@ -28,7 +28,7 @@ export class Upstreams {
   #client(upstream: UpstreamConfig): Promise<Client> {
     let client = this.#clients.get(upstream.name);
     if (!client) {
-      const c = new Client({ name: 'procura', version: '0.0.0' });
+      const c = new Client({ name: 'procura', version: '0.1.0' });
       const transport = new StreamableHTTPClientTransport(
         new URL(upstream.url),
         this.#authProvider ? { authProvider: this.#authProvider } : {},

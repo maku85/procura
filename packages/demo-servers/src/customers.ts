@@ -28,7 +28,7 @@ const customers = [
 ];
 
 export function createCustomersServer(): McpServer {
-  const server = new McpServer({ name: 'customers', version: '0.0.0' });
+  const server = new McpServer({ name: 'customers', version: '0.1.0' });
 
   server.registerTool(
     'get_customer',

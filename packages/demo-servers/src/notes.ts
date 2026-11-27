@@ -13,7 +13,7 @@ const notes = new Map<string, Note>([['n1', { id: 'n1', title: 'Welcome', body: 
 let nextId = 2;
 
 export function createNotesServer(): McpServer {
-  const server = new McpServer({ name: 'notes', version: '0.0.0' });
+  const server = new McpServer({ name: 'notes', version: '0.1.0' });
 
   server.registerTool(
     'read_note',

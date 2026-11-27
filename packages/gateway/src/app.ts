@@ -23,6 +23,16 @@ import { Redactor } from './redaction.ts';
 import { Quotas, type QuotaAlert, type QuotaStore } from './quota.ts';
 import { clientCredentialsProvider } from './upstream-auth.ts';
 import { splitToolName, Upstreams } from './upstreams.ts';
+import type { Span } from '@opentelemetry/api';
+import {
+  activeTraceId,
+  ATTR,
+  createMetrics,
+  inSpan,
+  startRootSpan,
+  traceMeta,
+  type GatewayMetrics,
+} from './telemetry.ts';
 
 type Log = FastifyBaseLogger;
 
@@ -31,6 +41,8 @@ export interface CallContext {
   identity: Identity;
   requestId: string;
   policy: PolicyEngine;
+  /** Root span of this request: per-call attributes (tool, decision, outcome) go here. */
+  span: Span;
 }
 
 export interface GatewayDeps {
@@ -40,7 +52,15 @@ export interface GatewayDeps {
   redactor: Redactor;
   quotas: Quotas;
   onQuotaAlert: (alert: QuotaAlert, identity: Identity, tool: string) => void;
+  metrics: GatewayMetrics;
   log: Log;
+}
+
+function denialKind(e: AuditEvent): string {
+  if (e.errorCode === 'quota_unavailable') return 'quota_unavailable';
+  if (e.policyRuleId?.startsWith('redaction:')) return 'redaction';
+  if (e.policyRuleId?.startsWith('quota:')) return 'quota';
+  return 'policy';
 }
 
 const OUTPUT_AUDIT_LIMIT = 4096;
@@ -82,7 +102,7 @@ const EMPTY_EVENT = {
  * (a hot reload never changes the policy halfway through a request).
  */
 export function createGatewayServer(
-  { upstreams, audit, inputHashKey, redactor, quotas, onQuotaAlert, log }: GatewayDeps,
+  { upstreams, audit, inputHashKey, redactor, quotas, onQuotaAlert, metrics, log }: GatewayDeps,
   ctx: CallContext,
 ): Server {
   const { identity, policy } = ctx;
@@ -100,17 +120,24 @@ export function createGatewayServer(
     const { name } = request.params;
     // `{}`, never undefined: undefined means "listing" to the policy engine and would skip conditional denies.
     const args = request.params.arguments ?? {};
-    const input = redactor.inspectInput(args);
+    const upstream = splitToolName(name)?.upstream ?? null;
+    ctx.span.setAttribute(ATTR.toolName, name);
+    const input = await inSpan('redaction', { 'procura.direction': 'input' }, (span) => {
+      const inspected = redactor.inspectInput(args);
+      span.setAttribute('procura.redaction.blocked', inspected.blocked); // detector names only, never values
+      return Promise.resolve(inspected);
+    });
     const event: AuditEvent = {
       ...EMPTY_EVENT,
       occurredAt: new Date().toISOString(),
       eventType: 'tool_call',
+      traceId: activeTraceId(),
       requestId: ctx.requestId,
       agentId: identity.agentId,
       userId: identity.userId,
       userName: identity.userName,
       tokenId: identity.tokenId,
-      upstream: splitToolName(name)?.upstream ?? null,
+      upstream,
       tool: name,
       policyVersion: policy.version,
       inputRedacted: input.redacted,
@@ -128,18 +155,33 @@ export function createGatewayServer(
           ruleId: final.policyRuleId,
           outcome: final.outcome,
           policyVersion: final.policyVersion,
+          traceId: final.traceId,
         },
         'tools/call',
       );
-      try {
-        await audit.write(final);
-      } catch (err) {
-        log.error(
-          { err: err instanceof Error ? err.message : String(err), tool: name },
-          'audit write failed',
-        );
-        throw new ProtocolError(-32603, 'Audit log unavailable');
-      }
+      ctx.span.setAttributes({
+        [ATTR.decision]: final.decision ?? 'none',
+        [ATTR.outcome]: final.outcome ?? 'none',
+      });
+      metrics.toolCalls.add(1, {
+        agent: identity.agentId,
+        tool: name,
+        decision: final.decision ?? 'none',
+        outcome: final.outcome ?? 'none',
+      });
+      if (final.decision !== 'allow')
+        metrics.denials.add(1, { agent: identity.agentId, tool: name, kind: denialKind(final) });
+      await inSpan('audit.write', {}, async () => {
+        try {
+          await audit.write(final);
+        } catch (err) {
+          log.error(
+            { err: err instanceof Error ? err.message : String(err), tool: name },
+            'audit write failed',
+          );
+          throw new ProtocolError(-32603, 'Audit log unavailable');
+        }
+      });
     };
 
     // Secrets in the input stop the call before policy evaluation; the message names the kind, never the value.
@@ -149,7 +191,11 @@ export function createGatewayServer(
       return errorResult(`Denied: ${reason}`);
     }
 
-    const decision = await policy.evaluate({ identity, tool: name, args });
+    const decision = await inSpan('policy', { 'procura.policy.version': policy.version }, async (span) => {
+      const d = await policy.evaluate({ identity, tool: name, args });
+      span.setAttributes({ [ATTR.decision]: d.effect, 'procura.policy.rule': d.ruleId ?? 'default' });
+      return d;
+    });
     const decided = { decision: decision.effect, policyRuleId: decision.ruleId, reason: decision.reason };
     if (decision.effect === 'deny') {
       await record(decided);
@@ -161,7 +207,12 @@ export function createGatewayServer(
     // Quotas count only calls the policy allowed. If the counter store is down, fail closed.
     let quota;
     try {
-      quota = await quotas.consume(identity, name);
+      quota = await inSpan('quota', {}, async (span) => {
+        const q = await quotas.consume(identity, name);
+        span.setAttribute('procura.quota.allowed', q.allowed);
+        if (q.remaining !== null) span.setAttribute('procura.quota.remaining', q.remaining);
+        return q;
+      });
     } catch (err) {
       log.error({ err: err instanceof Error ? err.message : String(err) }, 'quota store unavailable');
       const reason = 'Quota service unavailable';
@@ -175,6 +226,7 @@ export function createGatewayServer(
       return errorResult(`Denied: ${reason}`);
     }
     event.quotaRemaining = quota.remaining;
+    if (quota.usage !== null) metrics.quotaUsage.record(quota.usage, { agent: identity.agentId, tool: name });
     for (const alert of quota.alerts) onQuotaAlert(alert, identity, name);
     if (!quota.allowed) {
       await record({ decision: 'deny', policyRuleId: `quota:${quota.ruleId}`, reason: quota.reason });
@@ -182,9 +234,22 @@ export function createGatewayServer(
     }
 
     let result;
+    const upstreamStarted = performance.now();
+    const upstreamLabel = upstream ?? 'unknown';
     try {
-      result = await upstreams.callTool(name, args);
+      // The upstream span's context travels as `_meta.traceparent`, so a traced upstream joins this trace.
+      result = await inSpan('upstream.call', { [ATTR.upstream]: upstreamLabel }, () =>
+        upstreams.callTool(name, args, traceMeta()),
+      );
+      metrics.upstreamDuration.record(performance.now() - upstreamStarted, {
+        upstream: upstreamLabel,
+        outcome: result.isError ? 'error' : 'success',
+      });
     } catch (err) {
+      metrics.upstreamDuration.record(performance.now() - upstreamStarted, {
+        upstream: upstreamLabel,
+        outcome: 'error',
+      });
       await record({
         ...decided,
         outcome: 'error',
@@ -199,7 +264,11 @@ export function createGatewayServer(
     }
 
     // Output redaction happens before the result leaves the gateway and before it is audited.
-    const output = redactor.inspectOutput(result);
+    const output = await inSpan('redaction', { 'procura.direction': 'output' }, (span) => {
+      const inspected = redactor.inspectOutput(result);
+      span.setAttribute('procura.redaction.blocked', inspected.blocked);
+      return Promise.resolve(inspected);
+    });
     if (output.blocked.length > 0) {
       const withheld = errorResult(`Output withheld: it contains ${output.blocked.join(', ')}`);
       await record({
@@ -239,6 +308,7 @@ export function buildApp(
 ) {
   if (config.quotas.rules.length > 0 && !quotaStore)
     throw new Error('quota rules are configured but no quota store');
+  const metrics = createMetrics(); // after startTelemetry(): instruments bind to the global meter provider now
   // Without rules no counter is ever touched, so the store is never needed.
   const quotas = new Quotas(
     config.quotas,
@@ -303,6 +373,7 @@ export function buildApp(
     const reason = `${alert.threshold}% of quota ${alert.ruleId} used (${alert.count}/${alert.limit} per ${alert.window}); resets at ${alert.resetsAt}`;
     const who = { agentId: identity.agentId, userId: identity.userId, userName: identity.userName, tool };
     app.log.warn({ ...who, ...alert }, 'quota alert');
+    metrics.quotaAlerts.add(1, { rule: alert.ruleId, threshold: alert.threshold });
     const event: AuditEvent = {
       ...EMPTY_EVENT,
       ...who,
@@ -342,8 +413,8 @@ export function buildApp(
       if (!identity) throw new Error('unauthenticated request reached the MCP handler'); // unreachable by design
       const requestId = authInfo?.extra?.requestId as string;
       return createGatewayServer(
-        { upstreams, audit, inputHashKey, redactor, quotas, onQuotaAlert, log: app.log },
-        { identity, requestId, policy: policies.engine },
+        { upstreams, audit, inputHashKey, redactor, quotas, onQuotaAlert, metrics, log: app.log },
+        { identity, requestId, policy: policies.engine, span: authInfo?.extra?.span as Span },
       );
     }),
   );
@@ -375,27 +446,41 @@ export function buildApp(
     scope.addHook('onRequest', hostHeaderValidation(config.allowedHosts));
     scope.addHook('onRequest', originValidation(config.allowedHosts));
     scope.all('/mcp', async (request, reply) => {
-      const token = bearerToken(request.headers.authorization);
-      if (!token) return challenge(reply);
-      let identity: Identity;
-      try {
-        identity = await verify(token);
-      } catch (err) {
-        if (!(err instanceof AuthError)) throw err;
-        request.log.info({ reason: err.message }, 'authentication failed');
-        return challenge(reply, 'invalid_token');
-      }
-      // The raw token stops here: handlers only ever see the derived identity.
-      const auth: AuthInfo = {
-        token: '[redacted]',
-        clientId: identity.agentId,
-        scopes: identity.scopes,
-        expiresAt: identity.expiresAt,
-        extra: { identity, requestId: request.id },
-      };
-      Object.assign(request.raw, { auth });
-      reply.hijack(); // the MCP handler writes the raw response itself
-      await mcp(request.raw, reply.raw, request.body);
+      const body = request.body as
+        { method?: unknown; params?: { _meta?: Record<string, unknown> } } | undefined;
+      // Trace context from the MCP request `_meta` (2026-07-28 spec), falling back to W3C HTTP headers.
+      const carrier = { ...request.headers, ...body?.params?._meta };
+      const method = typeof body?.method === 'string' ? body.method : 'unknown';
+      return startRootSpan(carrier, { [ATTR.mcpMethod]: method }, async (root) => {
+        const token = bearerToken(request.headers.authorization);
+        let identity: Identity;
+        try {
+          identity = await inSpan('authn', {}, async (span) => {
+            if (!token) throw new AuthError('missing bearer token');
+            const id = await verify(token);
+            span.setAttributes({ [ATTR.agentId]: id.agentId, [ATTR.userId]: id.userId ?? 'none' });
+            return id;
+          });
+        } catch (err) {
+          if (!(err instanceof AuthError)) throw err;
+          root.setAttribute('procura.authn.failure', err.message);
+          if (!token) return challenge(reply);
+          request.log.info({ reason: err.message }, 'authentication failed');
+          return challenge(reply, 'invalid_token');
+        }
+        root.setAttributes({ [ATTR.agentId]: identity.agentId, [ATTR.userId]: identity.userId ?? 'none' });
+        // The raw token stops here: handlers only ever see the derived identity.
+        const auth: AuthInfo = {
+          token: '[redacted]',
+          clientId: identity.agentId,
+          scopes: identity.scopes,
+          expiresAt: identity.expiresAt,
+          extra: { identity, requestId: request.id, span: root },
+        };
+        Object.assign(request.raw, { auth });
+        reply.hijack(); // the MCP handler writes the raw response itself
+        await mcp(request.raw, reply.raw, request.body);
+      });
     });
     done();
   });

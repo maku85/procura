@@ -372,6 +372,7 @@ export function buildApp(
     issuer: config.auth.issuer,
     audience: config.auth.audience,
     jwks: createRemoteJWKSet(new URL(config.auth.jwksUrl)),
+    profile: config.auth.profile,
   });
   // YAML: the gateway watches the file and audits reloads. OPA: the server reloads itself (`--watch`) and
   // reports its version with every decision.

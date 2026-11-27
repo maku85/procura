@@ -4,9 +4,11 @@ import type { QuotaStore } from './quota.ts';
 export class RedisQuotaStore implements QuotaStore {
   readonly #client;
 
-  constructor(url: string, onError: (err: Error) => void) {
+  /** `password`: Redis AUTH token kept out of the URL (ElastiCache: injected from Secrets Manager). */
+  constructor(url: string, onError: (err: Error) => void, password?: string) {
     this.#client = createClient({
       url,
+      ...(password && { password }),
       // Fail fast while disconnected instead of queueing: the gateway then denies the call (fail closed).
       disableOfflineQueue: true,
       socket: { connectTimeout: 2000 },

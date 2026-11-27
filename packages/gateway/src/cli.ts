@@ -37,7 +37,8 @@ const { positionals, values } = parseArgs({
 const command = positionals.join(' ');
 
 if (command === 'migrate') {
-  await migrate(env('PROCURA_ADMIN_DATABASE_URL'), {
+  // PROCURA_ADMIN_DATABASE_URL, or the standard PG* variables (e.g. the RDS master secret on ECS).
+  await migrate(process.env.PROCURA_ADMIN_DATABASE_URL, {
     procura_gateway: env('PROCURA_GATEWAY_DB_PASSWORD'),
     procura_auditor: env('PROCURA_AUDITOR_DB_PASSWORD'),
   });

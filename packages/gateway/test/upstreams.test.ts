@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigSchema } from '../src/config.ts';
+import { ConfigSchema, expandEnv } from '../src/config.ts';
 import { splitToolName } from '../src/upstreams.ts';
 
 describe('splitToolName', () => {
@@ -34,5 +34,17 @@ describe('config', () => {
   it('rejects duplicate upstream names and empty upstream lists', () => {
     expect(() => ConfigSchema.parse({ ...base, upstreams: [upstream, upstream] })).toThrow();
     expect(() => ConfigSchema.parse({ ...base, upstreams: [] })).toThrow();
+  });
+});
+
+describe('expandEnv', () => {
+  it('replaces ${NAME} placeholders from the environment', () => {
+    expect(expandEnv('issuer: ${ISSUER}/x', { ISSUER: 'https://idp' })).toBe('issuer: https://idp/x');
+  });
+  it('fails on an unset variable instead of leaving it empty', () => {
+    expect(() => expandEnv('issuer: ${MISSING}', {})).toThrow('${MISSING}');
+  });
+  it('ignores lowercase and other dollar syntax', () => {
+    expect(expandEnv('a: ${lower} $HOME ${1X}', {})).toBe('a: ${lower} $HOME ${1X}');
   });
 });

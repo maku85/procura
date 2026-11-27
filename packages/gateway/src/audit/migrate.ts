@@ -8,11 +8,12 @@ const DIR = new URL('./migrations/', import.meta.url);
  * least-privilege roles from the environment. Runs as the database owner, never as the gateway.
  */
 export async function migrate(
-  adminUrl: string,
+  adminUrl: string | undefined,
   passwords: Record<string, string>,
   log = console.log,
 ): Promise<void> {
-  const client = new pg.Client({ connectionString: adminUrl });
+  // Without a URL, node-postgres reads PG* variables (how ECS injects the RDS master secret).
+  const client = new pg.Client(adminUrl ? { connectionString: adminUrl } : {});
   await client.connect();
   try {
     await client.query(

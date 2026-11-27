@@ -135,3 +135,103 @@ describe('bearerToken', () => {
     },
   );
 });
+
+describe('cognito claim profile', () => {
+  const scope = 'procura-gateway/tools';
+  it('machine token (sub === client_id): the agent acting alone', () => {
+    expect(
+      identityFromClaims(
+        { sub: 'agentclient1', client_id: 'agentclient1', token_use: 'access', scope },
+        'cognito',
+      ),
+    ).toMatchObject({
+      agentId: 'agentclient1',
+      userId: null,
+    });
+  });
+  it('user token issued to an app client: agent = client_id, user = sub, name = username', () => {
+    expect(
+      identityFromClaims(
+        { sub: 'alice-uuid', client_id: 'appclient', username: 'alice', token_use: 'access', scope },
+        'cognito',
+      ),
+    ).toMatchObject({
+      agentId: 'appclient',
+      userId: 'alice-uuid',
+      userName: 'alice',
+    });
+  });
+  it('delegated token (act from token exchange) names the actor', () => {
+    expect(
+      identityFromClaims({ sub: 'alice-uuid', username: 'alice', act: { sub: 'agentclient1' } }, 'cognito'),
+    ).toMatchObject({
+      agentId: 'agentclient1',
+      userId: 'alice-uuid',
+      userName: 'alice',
+    });
+  });
+  it('the keycloak profile would misread a cognito user token: why the profile exists', () => {
+    expect(
+      identityFromClaims({ sub: 'alice-uuid', client_id: 'appclient', username: 'alice' }).userId,
+    ).toBeNull();
+  });
+  it('rejects a cognito token without client_id or act', () => {
+    expect(() => identityFromClaims({ sub: 'alice-uuid' }, 'cognito')).toThrow(AuthError);
+  });
+
+  describe('verifier', () => {
+    let idp: FakeIdp;
+    let verify: ReturnType<typeof createVerifier>;
+    beforeAll(async () => {
+      idp = await startFakeIdp();
+      verify = createVerifier({
+        issuer: idp.issuer,
+        audience: 'procura-gateway',
+        jwks: idp.jwks,
+        profile: 'cognito',
+      });
+    });
+    afterAll(() => {
+      idp.close();
+    });
+    const sign = (claims: Record<string, unknown>) =>
+      new SignJWT(claims)
+        .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+        .setIssuer(idp.issuer)
+        .setExpirationTime('5m')
+        .sign(idp.privateKey);
+
+    it('accepts an access token scoped to the resource server (no aud, as Cognito issues them)', async () => {
+      const t = await sign({
+        sub: 'c1',
+        client_id: 'c1',
+        token_use: 'access',
+        scope: 'procura-gateway/tools',
+      });
+      expect((await verify(t)).agentId).toBe('c1');
+    });
+    it('accepts an exchanged token whose aud is the gateway', async () => {
+      const t = await sign({
+        sub: 'alice-uuid',
+        aud: 'procura-gateway',
+        token_use: 'access',
+        act: { sub: 'c1' },
+      });
+      expect((await verify(t)).userId).toBe('alice-uuid');
+    });
+    it.each([
+      ['an ID token', { sub: 'c1', client_id: 'c1', token_use: 'id', scope: 'procura-gateway/tools' }],
+      [
+        'a token for another resource server',
+        { sub: 'c1', client_id: 'c1', token_use: 'access', scope: 'billing/read' },
+      ],
+      [
+        'a scope that only starts like ours',
+        { sub: 'c1', client_id: 'c1', token_use: 'access', scope: 'procura-gateway-evil/tools' },
+      ],
+      ['another aud and no scope', { sub: 'c1', client_id: 'c1', token_use: 'access', aud: 'other' }],
+    ])('rejects %s', async (_label, claims) => {
+      await expect(verify(await sign(claims))).rejects.toThrow(AuthError);
+    });
+  });
+});

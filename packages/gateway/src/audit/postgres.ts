@@ -12,8 +12,9 @@ const JSONB = new Set(['input_redacted', 'output_redacted']);
 
 export class PostgresAuditSink implements AuditSink {
   readonly #pool: pg.Pool;
-  constructor(connectionString: string) {
-    this.#pool = new pg.Pool({ connectionString, max: 4 });
+  /** Without a connection string, node-postgres reads the standard PG* variables (PGHOST, PGUSER, ...). */
+  constructor(connectionString?: string) {
+    this.#pool = new pg.Pool({ ...(connectionString && { connectionString }), max: 4 });
   }
 
   async write(event: AuditEvent): Promise<void> {

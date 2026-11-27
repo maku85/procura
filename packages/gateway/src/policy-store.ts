@@ -1,5 +1,6 @@
 import { readFileSync, unwatchFile, watchFile } from 'node:fs';
 import type { FastifyBaseLogger } from 'fastify';
+import { expandEnv } from './config.ts';
 import { YamlPolicyEngine, type PolicyEngine } from './policy.ts';
 
 /** A policy lifecycle event, recorded in the audit trail. `error` set means the new file was rejected. */
@@ -33,12 +34,17 @@ export class PolicyStore {
     this.#path = path;
     this.#log = log;
     this.#onChange = onChange;
-    this.#engine = new YamlPolicyEngine(readFileSync(path, 'utf8'));
+    this.#engine = new YamlPolicyEngine(this.#read());
     log.info({ policyVersion: this.#engine.version, path }, 'policy loaded');
     onChange({ version: this.#engine.version, previousVersion: null });
     watchFile(path, { interval: pollMs }, () => {
       this.reload();
     });
+  }
+
+  /** `${NAME}` placeholders are expanded, e.g. agent ids that only exist after deployment (Cognito client ids). */
+  #read(): string {
+    return expandEnv(readFileSync(this.#path, 'utf8'), process.env);
   }
 
   get engine(): PolicyEngine {
@@ -48,7 +54,7 @@ export class PolicyStore {
   reload(): void {
     const previous = this.#engine.version;
     try {
-      this.#engine = new YamlPolicyEngine(readFileSync(this.#path, 'utf8'));
+      this.#engine = new YamlPolicyEngine(this.#read());
       if (this.#engine.version === previous) return;
       this.#log.info({ policyVersion: this.#engine.version, previousVersion: previous }, 'policy reloaded');
       this.#onChange({ version: this.#engine.version, previousVersion: previous });

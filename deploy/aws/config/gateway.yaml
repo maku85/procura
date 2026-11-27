@@ -1,0 +1,35 @@
+# procura gateway on AWS (ECS Fargate behind an ALB). Baked into the image by deploy/aws/Dockerfile;
+# ${...} values are injected by the CDK stack (infra/) as container environment.
+host: 0.0.0.0
+port: 3000
+publicUrl: 'https://${PROCURA_PUBLIC_HOST}'
+allowedHosts: ['${PROCURA_PUBLIC_HOST}']
+
+auth:
+  profile: cognito
+  issuer: '${PROCURA_ISSUER}'
+  audience: procura-gateway # the Cognito resource server identifier
+  jwksUrl: '${PROCURA_ISSUER}/.well-known/jwks.json'
+
+# No upstreamAuth: how your upstream MCP servers authenticate the gateway is deployment-specific.
+# Add client credentials here (secret via PROCURA_UPSTREAM_CLIENT_SECRET) before going to production.
+
+redaction:
+  detectors:
+    private_key: { input: block, output: block }
+
+quotas:
+  rules:
+    - id: per-agent-burst
+      agents: any
+      tools: ['*']
+      limit: 120
+      window: 1m
+
+policy:
+  engine: yaml
+  file: policy.yaml
+
+upstreams:
+  - name: tools
+    url: '${PROCURA_UPSTREAM_URL}'

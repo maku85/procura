@@ -1,0 +1,23 @@
+# Policy for the AWS deployment. Cognito app client ids are generated at deploy time, so agents are referenced
+# through ${...} placeholders the stack fills in (see infra/lib/procura-stack.ts).
+version: 1
+default: deny
+rules:
+  - id: support-agent-reads-for-users
+    agents: ['${AGENT_SUPPORT_CLIENT_ID}']
+    users: any
+    tools: ['tools__get_*', 'tools__search*', 'tools__read_*']
+    effect: allow
+
+  - id: ops-agent-acts-for-users
+    agents: ['${AGENT_OPS_CLIENT_ID}']
+    users: any
+    tools: ['tools__*']
+    effect: allow
+
+  - id: no-writes-without-user
+    agents: any
+    users: none
+    tools: ['*__create_*', '*__update_*', '*__delete_*']
+    effect: deny
+    reason: 'Write operations require a delegated human user'

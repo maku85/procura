@@ -3,9 +3,11 @@
 AUDITOR_URL = postgres://procura_auditor:$(AUDITOR_DB_PASSWORD)@localhost:5432/procura
 COMPOSE = docker compose -f deploy/local/compose.yaml --env-file $(or $(wildcard .env),.env.example)
 
-.PHONY: up down logs test check token audit audit-verify
+.PHONY: up up-opa down logs test check token audit audit-verify opa-test
 up: ## start the local stack and wait until healthy
 	$(COMPOSE) up -d --build --wait
+up-opa: ## same stack, with the gateway deciding through OPA (Rego in deploy/local/opa)
+	OPA_URL=http://opa:8181 $(COMPOSE) up -d --build --wait
 down: ## stop the stack and delete its volumes
 	$(COMPOSE) down -v
 logs:
@@ -21,3 +23,5 @@ audit: ## query the audit log (read-only role): make audit ARGS="--agent agent-s
 	@PROCURA_AUDITOR_DATABASE_URL=$(AUDITOR_URL) node packages/gateway/src/cli.ts audit query $(ARGS)
 audit-verify: ## verify the audit hash chain
 	@PROCURA_AUDITOR_DATABASE_URL=$(AUDITOR_URL) node packages/gateway/src/cli.ts audit verify
+opa-test: ## run the Rego unit tests with the OPA image
+	docker run --rm -v $(CURDIR)/deploy/local/opa:/p:ro openpolicyagent/opa:1.23.0 test -v /p

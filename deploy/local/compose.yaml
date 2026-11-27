@@ -33,6 +33,8 @@ services:
       PROCURA_DATABASE_URL: postgres://procura_gateway:${GATEWAY_DB_PASSWORD:-gateway-db-demo}@postgres:5432/procura
       PROCURA_AUDIT_HASH_KEY: ${AUDIT_HASH_KEY:-audit-hash-demo-key}
       PROCURA_REDIS_URL: redis://redis:6379
+      # Empty: built-in YAML engine. `make up-opa` sets it to use the OPA server below.
+      PROCURA_OPA_URL: ${OPA_URL:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
       OTEL_SERVICE_NAME: procura-gateway
       OTEL_METRIC_EXPORT_INTERVAL: '5000'
@@ -114,6 +116,13 @@ services:
       <<: *upstream-auth
       ALLOWED_HOSTS: 'customers,localhost,127.0.0.1'
     ports: ['127.0.0.1:3102:3000']
+
+  opa:
+    image: openpolicyagent/opa:1.23.0
+    # --watch: OPA hot-reloads the Rego itself. Test files are not part of the served policy.
+    command: ['run', '--server', '--addr=0.0.0.0:8181', '--watch', '--ignore=*_test.rego', '/policies']
+    volumes: ['./opa:/policies:ro']
+    ports: ['127.0.0.1:8181:8181']
 
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.166.0

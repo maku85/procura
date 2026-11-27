@@ -42,8 +42,12 @@ quotas:
       limit: 5
       window: 1m
 
-# Authorization policy (hot-reloaded on change). Relative to this file.
-policyFile: policy.yaml
+# Authorization policy. Built-in YAML engine (file relative to this one, hot-reloaded by the gateway), or OPA:
+#   policy: { engine: opa, url: http://opa:8181 }   # Rego in ../opa, hot-reloaded by OPA itself
+# Setting PROCURA_OPA_URL overrides this section with the OPA engine (see `make up-opa`).
+policy:
+  engine: yaml
+  file: policy.yaml
 
 upstreams:
   - name: notes

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Identity } from '../src/authn.ts';
 import { YamlPolicyEngine } from '../src/policy.ts';
+import { DEMO_CASES } from './demo-policy-cases.ts';
 
 const id = (agentId: string, userName: string | null = null): Identity => ({
   agentId,
@@ -55,6 +56,7 @@ describe('evaluation', () => {
       effect: 'deny',
       ruleId: null,
       reason: 'no rule allows this call (default deny)',
+      version: expect.stringMatching(/^[0-9a-f]{12}$/) as unknown,
     });
   });
 
@@ -164,74 +166,9 @@ describe('shipped demo policy', () => {
   const demo = new YamlPolicyEngine(
     readFileSync(new URL('../../../deploy/local/config/policy.yaml', import.meta.url), 'utf8'),
   );
-  const decide = (identity: Identity, tool: string, args: Record<string, unknown> = {}) =>
-    demo.evaluate({ identity, tool, args });
 
-  it.each([
-    [
-      'agent-support for alice reads a customer',
-      id('agent-support', 'alice'),
-      'customers__get_customer',
-      { id: 'c1' },
-      'allow',
-      'support-agent-reads-customers',
-    ],
-    [
-      'agent-support alone deletes a note',
-      id('agent-support'),
-      'notes__delete_note',
-      { id: 'n1' },
-      'deny',
-      'no-writes-without-user',
-    ],
-    [
-      'agent-ops for bob creates a note',
-      id('agent-ops', 'bob'),
-      'notes__create_note',
-      {},
-      'allow',
-      'agents-manage-notes-for-users',
-    ],
-    [
-      'agent-ops alone reads a note',
-      id('agent-ops'),
-      'notes__read_note',
-      { id: 'n1' },
-      'allow',
-      'agents-read-notes-alone',
-    ],
-    [
-      'agent-ops for alice reads customers',
-      id('agent-ops', 'alice'),
-      'customers__search',
-      { query: 'a' },
-      'deny',
-      null,
-    ],
-    [
-      'agent-support for bob reads customers',
-      id('agent-support', 'bob'),
-      'customers__search',
-      { query: 'a' },
-      'deny',
-      'bob-no-customer-data',
-    ],
-    [
-      'agent-support for alice reads c3',
-      id('agent-support', 'alice'),
-      'customers__get_customer',
-      { id: 'c3' },
-      'deny',
-      'restricted-customer',
-    ],
-    ['unknown agent', id('agent-x', 'alice'), 'notes__read_note', { id: 'n1' }, 'deny', null],
-  ] as const)('%s', async (_label, identity, tool, args, effect, ruleId) => {
-    expect(await decide(identity, tool, args)).toMatchObject({ effect, ruleId });
-  });
-
-  it('carries the human-readable reason from the policy', async () => {
-    expect((await decide(id('agent-support'), 'notes__delete_note')).reason).toBe(
-      'Write operations require a delegated human user',
-    );
+  it.each(DEMO_CASES)('$label', async ({ identity, tool, args, effect, ruleId, reason }) => {
+    const d = await demo.evaluate(args === undefined ? { identity, tool } : { identity, tool, args });
+    expect(d).toMatchObject({ effect, ruleId, ...(reason && { reason }) });
   });
 });

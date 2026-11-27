@@ -66,7 +66,7 @@ beforeAll(async () => {
       `\n  - id: echo\n    agents: any\n    users: any\n    tools: ['echo__*']\n    effect: allow\n`,
   );
   const config = ConfigSchema.parse({
-    policyFile,
+    policy: { engine: 'yaml', file: policyFile },
     publicUrl: 'http://localhost:3000',
     auth: { issuer: idp.issuer, audience: 'procura-gateway', jwksUrl: idp.jwksUrl },
     upstreams: [

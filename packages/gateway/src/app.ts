@@ -19,6 +19,7 @@ import { AuthError, bearerToken, createVerifier, type Identity } from './authn.t
 import type { Config } from './config.ts';
 import type { PolicyEngine } from './policy.ts';
 import { PolicyStore } from './policy-store.ts';
+import { OpaPolicyEngine } from './policy-opa.ts';
 import { Redactor } from './redaction.ts';
 import { Quotas, type QuotaAlert, type QuotaStore } from './quota.ts';
 import { clientCredentialsProvider } from './upstream-auth.ts';
@@ -58,6 +59,7 @@ export interface GatewayDeps {
 
 function denialKind(e: AuditEvent): string {
   if (e.errorCode === 'quota_unavailable') return 'quota_unavailable';
+  if (e.errorCode === 'policy_unavailable') return 'policy_unavailable';
   if (e.policyRuleId?.startsWith('redaction:')) return 'redaction';
   if (e.policyRuleId?.startsWith('quota:')) return 'quota';
   return 'policy';
@@ -111,7 +113,18 @@ export function createGatewayServer(
   // Agents only see what they may call.
   server.setRequestHandler('tools/list', async () => {
     const tools = await upstreams.listTools();
-    const decisions = await Promise.all(tools.map((t) => policy.evaluate({ identity, tool: t.name })));
+    const decisions = await Promise.all(
+      tools.map((t) =>
+        policy.evaluate({ identity, tool: t.name }).catch((err: unknown) => {
+          // Fail closed: a tool whose decision cannot be made is not listed.
+          log.error(
+            { err: err instanceof Error ? err.message : String(err), tool: t.name },
+            'policy evaluation failed',
+          );
+          return undefined;
+        }),
+      ),
+    );
     return { tools: tools.filter((_, i) => decisions[i]?.effect === 'allow') };
   });
 
@@ -191,11 +204,28 @@ export function createGatewayServer(
       return errorResult(`Denied: ${reason}`);
     }
 
-    const decision = await inSpan('policy', { 'procura.policy.version': policy.version }, async (span) => {
-      const d = await policy.evaluate({ identity, tool: name, args });
-      span.setAttributes({ [ATTR.decision]: d.effect, 'procura.policy.rule': d.ruleId ?? 'default' });
-      return d;
-    });
+    let decision;
+    try {
+      decision = await inSpan('policy', {}, async (span) => {
+        const d = await policy.evaluate({ identity, tool: name, args });
+        span.setAttributes({
+          [ATTR.decision]: d.effect,
+          'procura.policy.rule': d.ruleId ?? 'default',
+          'procura.policy.version': d.version,
+        });
+        return d;
+      });
+    } catch (err) {
+      // Fail closed, and audited: an engine error (e.g. OPA unreachable) is a denial with decision = error.
+      log.error(
+        { err: err instanceof Error ? err.message : String(err), tool: name },
+        'policy evaluation failed',
+      );
+      const reason = 'Policy engine unavailable';
+      await record({ decision: 'error', reason, outcome: 'error', errorCode: 'policy_unavailable' });
+      return errorResult(`Denied: ${reason}`);
+    }
+    event.policyVersion = decision.version; // every later record (quota, upstream, output) carries it
     const decided = { decision: decision.effect, policyRuleId: decision.ruleId, reason: decision.reason };
     if (decision.effect === 'deny') {
       await record(decided);
@@ -343,28 +373,33 @@ export function buildApp(
     audience: config.auth.audience,
     jwks: createRemoteJWKSet(new URL(config.auth.jwksUrl)),
   });
-  const policies = new PolicyStore(config.policyFile, app.log, {
-    onChange: ({ version, previousVersion, error }) => {
-      const event: AuditEvent = {
-        ...EMPTY_EVENT,
-        occurredAt: new Date().toISOString(),
-        eventType: 'policy_reload',
-        policyVersion: version,
-        reason: error
-          ? `rejected invalid policy file, kept ${version}: ${error.slice(0, 500)}`
-          : previousVersion
-            ? `reloaded, previous ${previousVersion}`
-            : 'loaded at startup',
-        outcome: error ? 'error' : 'success',
-      };
-      audit.write(event).catch((err: unknown) => {
-        app.log.error(
-          { err: err instanceof Error ? err.message : String(err) },
-          'audit write failed (policy event)',
-        );
-      });
-    },
-  });
+  // YAML: the gateway watches the file and audits reloads. OPA: the server reloads itself (`--watch`) and
+  // reports its version with every decision.
+  const policies: { engine: PolicyEngine; close(): void } =
+    config.policy.engine === 'opa'
+      ? { engine: new OpaPolicyEngine(config.policy), close: () => undefined }
+      : new PolicyStore(config.policy.file, app.log, {
+          onChange: ({ version, previousVersion, error }) => {
+            const event: AuditEvent = {
+              ...EMPTY_EVENT,
+              occurredAt: new Date().toISOString(),
+              eventType: 'policy_reload',
+              policyVersion: version,
+              reason: error
+                ? `rejected invalid policy file, kept ${version}: ${error.slice(0, 500)}`
+                : previousVersion
+                  ? `reloaded, previous ${previousVersion}`
+                  : 'loaded at startup',
+              outcome: error ? 'error' : 'success',
+            };
+            audit.write(event).catch((err: unknown) => {
+              app.log.error(
+                { err: err instanceof Error ? err.message : String(err) },
+                'audit write failed (policy event)',
+              );
+            });
+          },
+        });
   app.addHook('onClose', async () => {
     policies.close();
     await audit.close();

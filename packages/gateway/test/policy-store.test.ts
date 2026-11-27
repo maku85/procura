@@ -21,6 +21,8 @@ const log = () =>
     Record<'info' | 'error', ReturnType<typeof vi.fn>>;
 
 let store: PolicyStore | undefined;
+// fs.watchFile takes its first snapshot asynchronously: a write before that snapshot would go unnoticed.
+const watcherReady = () => new Promise((r) => setTimeout(r, 100));
 afterEach(() => store?.close());
 
 function setup(content: string) {
@@ -40,6 +42,7 @@ describe('PolicyStore', () => {
     store = new PolicyStore(path, log(), { pollMs: 20, onChange });
     const v1 = store.engine.version;
     expect(onChange).toHaveBeenLastCalledWith({ version: v1, previousVersion: null });
+    await watcherReady();
     writeFileSync(path, allow('b__*'));
     await vi.waitFor(() => {
       expect(onChange).toHaveBeenCalledTimes(2);
@@ -60,6 +63,7 @@ describe('PolicyStore', () => {
     const l = log();
     store = new PolicyStore(path, l, { pollMs: 20 });
     const before = store.engine.version;
+    await watcherReady();
     writeFileSync(path, allow('b__*'));
     await vi.waitFor(() => {
       expect(store?.engine.version).not.toBe(before);
@@ -76,6 +80,7 @@ describe('PolicyStore', () => {
     const l = log();
     store = new PolicyStore(path, l, { pollMs: 20 });
     const before = store.engine.version;
+    await watcherReady();
     writeFileSync(path, 'version: 1\ndefault: deny\nrules:\n  - id: BAD ID\n');
     await vi.waitFor(() => {
       expect(l.error).toHaveBeenCalled();

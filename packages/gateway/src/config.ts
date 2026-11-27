@@ -36,8 +36,20 @@ export const ConfigSchema = z.object({
   redaction: RedactionSchema,
   /** Usage quotas per (agent, user, tool), counted in Redis. */
   quotas: QuotaSchema,
-  /** YAML policy file; relative paths resolve against the config file's directory. Hot-reloaded. */
-  policyFile: z.string().min(1),
+  /** Policy engine: the built-in YAML engine (file hot-reloaded by the gateway) or an OPA server. */
+  policy: z.discriminatedUnion('engine', [
+    // `file`: relative paths resolve against the config file's directory.
+    z.strictObject({ engine: z.literal('yaml'), file: z.string().min(1) }),
+    z.strictObject({
+      engine: z.literal('opa'),
+      url: z.url(),
+      decisionPath: z
+        .string()
+        .regex(/^[a-z0-9_]+(\/[a-z0-9_]+)*$/)
+        .default('procura/decision'),
+      timeoutMs: z.number().int().positive().default(1000),
+    }),
+  ]),
   upstreams: z
     .array(z.object({ name: UpstreamName, url: z.url() }))
     .min(1)
@@ -50,9 +62,12 @@ export type UpstreamConfig = Config['upstreams'][number];
 export function loadConfig(path: string, env = process.env): Config {
   const raw = parse(readFileSync(path, 'utf8')) as {
     upstreamAuth?: Record<string, unknown>;
-    policyFile?: unknown;
+    policy?: Record<string, unknown>;
   };
-  if (typeof raw.policyFile === 'string') raw.policyFile = resolve(dirname(path), raw.policyFile);
+  // Switch engines without editing the file (e.g. `make up-opa`): PROCURA_OPA_URL selects OPA.
+  if (env.PROCURA_OPA_URL) raw.policy = { engine: 'opa', url: env.PROCURA_OPA_URL };
+  if (raw.policy?.engine === 'yaml' && typeof raw.policy.file === 'string')
+    raw.policy.file = resolve(dirname(path), raw.policy.file);
   // Secrets never live in the config file.
   if (raw.upstreamAuth) raw.upstreamAuth.clientSecret = env.PROCURA_UPSTREAM_CLIENT_SECRET ?? '';
   return ConfigSchema.parse(raw);

@@ -113,7 +113,7 @@ beforeAll(async () => {
         },
       ],
     },
-    policyFile,
+    policy: { engine: 'yaml', file: policyFile },
     port: 0,
     publicUrl: 'http://localhost:3000',
     auth: { issuer: idp.issuer, audience: 'procura-gateway', jwksUrl: idp.jwksUrl },

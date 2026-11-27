@@ -1,7 +1,7 @@
 # procura
 
 Identity-aware gateway for the Model Context Protocol: every tool call is authenticated, attributed to the human
-it acts for, authorized by versioned policy, and audited. **Work in progress** (milestone M7: OpenTelemetry traces and metrics; OPA adapter comes in M8).
+it acts for, authorized by versioned policy, and audited. **Work in progress** (milestone M8: OPA policy engine; AWS CDK and CI come in M9).
 
 Targets MCP spec **2026-07-28** with the official TypeScript SDK v2 (`@modelcontextprotocol/server` / `client` 2.4.0).
 
@@ -76,6 +76,30 @@ rules:
   conditional allow shows the tool, a conditional deny does not hide it. Calls are always checked in full.
 - **A denied call** returns a tool result with `isError: true` and the reason, so the model can explain the refusal
   instead of retrying. It never reaches the upstream.
+
+### OPA (Rego) engine
+
+The same decisions can come from Open Policy Agent instead of the built-in YAML engine:
+
+```yaml
+policy: { engine: opa, url: http://opa:8181 } # optional: decisionPath (default procura/decision), timeoutMs (default 1000)
+```
+
+```sh
+make up-opa    # same stack, gateway decides through OPA (deploy/local/opa/procura.rego)
+make opa-test  # Rego unit tests with the OPA image
+```
+
+- **Contract:** the gateway POSTs `{ identity: { agentId, userId, userName, scopes }, tool, args, listing }` to
+  `/v1/data/procura/decision` and expects `{ effect, rule_id, reason, version }`. The Rego file declares its own
+  `version`, recorded with every decision in the audit log.
+- **Fail closed:** OPA unreachable, slow (timeout), an undefined decision (policy not loaded) or a malformed one
+  denies the call, audited as `decision = error` (`policy_unavailable`); `tools/list` then shows nothing.
+- **Hot reload** is OPA's job (`opa run --watch`); the gateway sees the new `version` on the next decision.
+- **Parity:** the demo policy exists in both languages, and one table of cases
+  ([demo-policy-cases.ts](packages/gateway/test/demo-policy-cases.ts)) is checked against both engines, so
+  the engines are interchangeable on the demo. When several deny rules match, YAML reports the first in file order
+  and the Rego the lexically smallest id: same effect, possibly a different `rule_id`.
 
 ## Audit log
 

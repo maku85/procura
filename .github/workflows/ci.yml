@@ -1,0 +1,98 @@
+# CI for procura. Every action is pinned to a full commit SHA (tag in the comment).
+# There is deliberately no deploy job: the AWS stack is synthesized and validated, not deployed.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: lint, format, typecheck, unit tests, Rego tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (version from packageManager)
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: Rego unit tests
+        run: docker run --rm -v "$PWD/deploy/local/opa:/p:ro" openpolicyagent/opa:1.23.0 test -v /p
+
+  integration:
+    name: integration tests (Compose stack)
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: make up
+      - run: pnpm test:integration
+      - name: Same suite with the gateway deciding through OPA
+        run: make up-opa && pnpm test:integration
+      - name: Stack logs on failure
+        if: failure()
+        run: docker compose -f deploy/local/compose.yaml logs --no-color > compose.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: compose-logs
+          path: compose.log
+      - if: always()
+        run: make down
+
+  docker:
+    name: Docker images
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --build-arg PKG=gateway -t procura-gateway .
+      - run: docker build --build-arg PKG=demo-servers -t procura-demo-servers .
+      - run: docker build -f deploy/aws/Dockerfile -t procura-gateway-aws .
+
+  infra:
+    name: AWS CDK synth (cdk-nag) and tests
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # No AWS credentials anywhere: the stack is environment-agnostic. Unacknowledged cdk-nag findings fail synth.
+      - run: pnpm synth
+      - run: pnpm test:infra

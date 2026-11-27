@@ -19,9 +19,14 @@ export interface Decision {
   /** The rule that decided, or null for the default. */
   ruleId: string | null;
   reason: string;
+  /** Version of the policy that decided (recorded in the audit log). */
+  version: string;
 }
 
-/** Implemented by the built-in YAML engine and, later, the OPA adapter. */
+/**
+ * Implemented by the built-in YAML engine and the OPA adapter. `evaluate` may throw (e.g. OPA unreachable):
+ * callers must treat that as a denial, never as an allow.
+ */
 export interface PolicyEngine {
   readonly version: string;
   evaluate(input: PolicyInput): Promise<Decision>;
@@ -127,6 +132,7 @@ export class YamlPolicyEngine implements PolicyEngine {
     const decide = (r: Rule): Decision => ({
       effect: r.effect,
       ruleId: r.id,
+      version: this.version,
       reason: r.reason ?? `${r.effect === 'allow' ? 'allowed' : 'denied'} by rule ${r.id}`,
     });
     const deny = matching.find((r) => r.effect === 'deny');
@@ -137,6 +143,7 @@ export class YamlPolicyEngine implements PolicyEngine {
       effect: 'deny',
       ruleId: null,
       reason: 'no rule allows this call (default deny)',
+      version: this.version,
     });
   }
 }

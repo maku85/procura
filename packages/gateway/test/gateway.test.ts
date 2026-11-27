@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { Writable } from 'node:stream';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { Client as LegacyClient } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport as LegacyTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -16,6 +16,8 @@ import { buildApp } from '../src/app.ts';
 import { ConfigSchema } from '../src/config.ts';
 import { startFakeIdp, type FakeIdp } from './fake-idp.ts';
 import { MemoryAuditSink } from './memory-audit.ts';
+import { MemoryQuotaStore } from '../src/quota.ts';
+import { createServer } from 'node:http';
 
 const url = (server: HttpServer) => `http://localhost:${(server.address() as AddressInfo).port}/mcp`;
 
@@ -29,6 +31,22 @@ let agentToken: string;
 let delegatedToken: string;
 let adminToken: string;
 const audit = new MemoryAuditSink();
+const memoryQuotas = new MemoryQuotaStore();
+let quotaStoreDown = false;
+const quotaStore = {
+  increment: (k: string, t: number) =>
+    quotaStoreDown ? Promise.reject(new Error('redis down')) : memoryQuotas.increment(k, t),
+  setOnce: (k: string, t: number) => memoryQuotas.setOnce(k, t),
+};
+const webhookBodies: Record<string, unknown>[] = [];
+const webhook = createServer((req, res) => {
+  let body = '';
+  req.on('data', (c: Buffer) => (body += c.toString()));
+  req.on('end', () => {
+    webhookBodies.push(JSON.parse(body) as Record<string, unknown>);
+    res.end();
+  });
+});
 const logs: Record<string, unknown>[] = [];
 const rawLogs: string[] = [];
 
@@ -69,9 +87,32 @@ beforeAll(async () => {
     policyFile,
     readFileSync(new URL('../../../deploy/local/config/policy.yaml', import.meta.url), 'utf8') +
       `\n  - id: test-admin\n    agents: [agent-admin]\n    users: any\n    tools: ['*']\n    effect: allow\n` +
+      `\n  - id: test-quota\n    agents: [agent-quota]\n    users: any\n    tools: ['notes__*', 'customers__get_customer']\n    effect: allow\n` +
       `\n  - id: test-conditional\n    agents: [agent-cond]\n    users: none\n    tools: ['customers__get_customer']\n    args: { id: { equals: c1 } }\n    effect: allow\n`,
   );
+  await new Promise<void>((resolve) => webhook.listen(0, '127.0.0.1', resolve));
   const config = ConfigSchema.parse({
+    quotas: {
+      alertWebhook: `http://127.0.0.1:${(webhook.address() as AddressInfo).port}/alerts`,
+      rules: [
+        {
+          id: 'gets',
+          agents: ['agent-quota'],
+          users: 'any',
+          tools: ['customers__get_customer'],
+          limit: 1,
+          window: '1h',
+        },
+        {
+          id: 'reads',
+          agents: ['agent-quota'],
+          users: 'any',
+          tools: ['notes__read_note'],
+          limit: 5,
+          window: '1h',
+        },
+      ],
+    },
     policyFile,
     port: 0,
     publicUrl: 'http://localhost:3000',
@@ -91,7 +132,7 @@ beforeAll(async () => {
       cb();
     },
   });
-  app = buildApp(config, { audit, inputHashKey: 'test-key', logger: { level: 'info', stream } });
+  app = buildApp(config, { audit, inputHashKey: 'test-key', quotaStore, logger: { level: 'info', stream } });
   await app.listen({ host: '127.0.0.1', port: 0 });
   gatewayUrl = `http://localhost:${(app.server.address() as AddressInfo).port}/mcp`;
   agentToken = await idp.sign({ sub: 'sa-ops', azp: 'agent-ops', client_id: 'agent-ops', jti: 'tok-1' });
@@ -104,6 +145,7 @@ afterAll(async () => {
   notes.close();
   customers.close();
   faulty.close();
+  webhook.close();
   idp.close();
 });
 
@@ -482,6 +524,91 @@ describe('redaction', () => {
     expect(line).toContain('[REDACTED:email]');
     expect(line).toContain('leaked [REDACTED:aws_access_key] here');
     expect(rawLogs.join('')).not.toContain('mia.verdi@example.net');
+  });
+});
+
+describe('quotas', () => {
+  it('scenario 4: alerts at 80% and 100% (log, audit, webhook), then denies with the reason', async () => {
+    const client = await connect(
+      await idp.sign({ sub: 'carol-uuid', azp: 'agent-quota', preferred_username: 'carol' }),
+    );
+    const texts: string[] = [];
+    for (let i = 0; i < 6; i++)
+      texts.push(firstText(await client.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } })));
+    await client.close();
+    expect(texts.slice(0, 5).every((t) => t.includes('Welcome'))).toBe(true);
+    expect(texts[5]).toMatch(/^Denied: Quota exceeded: 5 calls per 1h \(quota reads\); resets at /);
+
+    const alerts = audit.events.filter((e) => e.eventType === 'quota_alert' && e.userName === 'carol');
+    expect(alerts.map((e) => e.reason?.slice(0, 32))).toEqual([
+      '80% of quota reads used (4/5 per',
+      '100% of quota reads used (5/5 pe',
+    ]);
+    expect(alerts[1]).toMatchObject({ agentId: 'agent-quota', tool: 'notes__read_note', quotaRemaining: 0 });
+    const calls = audit.events.filter((e) => e.eventType === 'tool_call' && e.userName === 'carol');
+    expect(calls.map((e) => e.quotaRemaining)).toEqual([4, 3, 2, 1, 0, 0]);
+    expect(calls[5]).toMatchObject({ decision: 'deny', policyRuleId: 'quota:reads', outcome: null });
+    expect(logs).toContainEqual(
+      expect.objectContaining({ msg: 'quota alert', threshold: 80, ruleId: 'reads' }),
+    );
+    await vi.waitFor(() => {
+      expect(webhookBodies.map((b) => b.threshold)).toEqual([80, 100]);
+    });
+    expect(webhookBodies[0]).toMatchObject({
+      type: 'procura.quota_alert',
+      agentId: 'agent-quota',
+      userName: 'carol',
+    });
+  });
+
+  it('a call denied by policy does not consume quota', async () => {
+    // Quota `gets` allows ONE customers__get_customer per hour. c3 is denied by policy (legal hold) three times;
+    // if denied calls consumed quota, the following c1 call would be over the limit.
+    const client = await connect(
+      await idp.sign({ sub: 'erin-uuid', azp: 'agent-quota', preferred_username: 'erin' }),
+    );
+    for (let i = 0; i < 3; i++) {
+      const held = await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c3' } });
+      expect(firstText(held)).toContain('legal hold');
+    }
+    const ok = await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c1' } });
+    expect(firstText(ok)).toContain('Ada');
+    expect(audit.events.at(-1)).toMatchObject({ decision: 'allow', quotaRemaining: 0 });
+    const over = await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c1' } });
+    expect(firstText(over)).toContain('Quota exceeded');
+    await client.close();
+  });
+
+  it('fails closed when the quota store is down', async () => {
+    const client = await connect(
+      await idp.sign({ sub: 'dave-uuid', azp: 'agent-quota', preferred_username: 'dave' }),
+    );
+    quotaStoreDown = true;
+    try {
+      const result = await client.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } });
+      expect(result.isError).toBe(true);
+      expect(firstText(result)).toBe('Denied: Quota service unavailable');
+      expect(audit.events.at(-1)).toMatchObject({
+        decision: 'error',
+        errorCode: 'quota_unavailable',
+        outcome: 'error',
+      });
+    } finally {
+      quotaStoreDown = false;
+      await client.close();
+    }
+  });
+
+  it('tools without a quota rule never touch the store', async () => {
+    const client = await connect(delegatedToken);
+    quotaStoreDown = true;
+    try {
+      const result = await client.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } });
+      expect(firstText(result)).toContain('Welcome');
+    } finally {
+      quotaStoreDown = false;
+      await client.close();
+    }
   });
 });
 

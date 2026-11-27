@@ -20,6 +20,7 @@ import type { Config } from './config.ts';
 import type { PolicyEngine } from './policy.ts';
 import { PolicyStore } from './policy-store.ts';
 import { Redactor } from './redaction.ts';
+import { Quotas, type QuotaAlert, type QuotaStore } from './quota.ts';
 import { clientCredentialsProvider } from './upstream-auth.ts';
 import { splitToolName, Upstreams } from './upstreams.ts';
 
@@ -37,6 +38,8 @@ export interface GatewayDeps {
   audit: AuditSink;
   inputHashKey: string;
   redactor: Redactor;
+  quotas: Quotas;
+  onQuotaAlert: (alert: QuotaAlert, identity: Identity, tool: string) => void;
   log: Log;
 }
 
@@ -79,7 +82,7 @@ const EMPTY_EVENT = {
  * (a hot reload never changes the policy halfway through a request).
  */
 export function createGatewayServer(
-  { upstreams, audit, inputHashKey, redactor, log }: GatewayDeps,
+  { upstreams, audit, inputHashKey, redactor, quotas, onQuotaAlert, log }: GatewayDeps,
   ctx: CallContext,
 ): Server {
   const { identity, policy } = ctx;
@@ -155,6 +158,29 @@ export function createGatewayServer(
       return errorResult(`Denied by policy${rule}: ${decision.reason}`);
     }
 
+    // Quotas count only calls the policy allowed. If the counter store is down, fail closed.
+    let quota;
+    try {
+      quota = await quotas.consume(identity, name);
+    } catch (err) {
+      log.error({ err: err instanceof Error ? err.message : String(err) }, 'quota store unavailable');
+      const reason = 'Quota service unavailable';
+      await record({
+        decision: 'error',
+        policyRuleId: decision.ruleId,
+        reason,
+        outcome: 'error',
+        errorCode: 'quota_unavailable',
+      });
+      return errorResult(`Denied: ${reason}`);
+    }
+    event.quotaRemaining = quota.remaining;
+    for (const alert of quota.alerts) onQuotaAlert(alert, identity, name);
+    if (!quota.allowed) {
+      await record({ decision: 'deny', policyRuleId: `quota:${quota.ruleId}`, reason: quota.reason });
+      return errorResult(`Denied: ${quota.reason}`);
+    }
+
     let result;
     try {
       result = await upstreams.callTool(name, args);
@@ -202,10 +228,25 @@ export interface BuildOptions {
   audit: AuditSink;
   /** Key for the HMAC of tool inputs stored in the audit log. */
   inputHashKey: string;
+  /** Required when quota rules are configured. */
+  quotaStore?: QuotaStore;
   logger?: LoggerOptions;
 }
 
-export function buildApp(config: Config, { audit, inputHashKey, logger: loggerOptions = {} }: BuildOptions) {
+export function buildApp(
+  config: Config,
+  { audit, inputHashKey, quotaStore, logger: loggerOptions = {} }: BuildOptions,
+) {
+  if (config.quotas.rules.length > 0 && !quotaStore)
+    throw new Error('quota rules are configured but no quota store');
+  // Without rules no counter is ever touched, so the store is never needed.
+  const quotas = new Quotas(
+    config.quotas,
+    quotaStore ?? {
+      increment: () => Promise.reject(new Error('no quota store')),
+      setOnce: () => Promise.reject(new Error('no quota store')),
+    },
+  );
   const redactor = new Redactor(config.redaction);
   const app = Fastify({
     genReqId: () => randomUUID(), // request ids end up in the audit log: unique across restarts
@@ -258,6 +299,38 @@ export function buildApp(config: Config, { audit, inputHashKey, logger: loggerOp
     policies.close();
     await audit.close();
   });
+  const onQuotaAlert = (alert: QuotaAlert, identity: Identity, tool: string) => {
+    const reason = `${alert.threshold}% of quota ${alert.ruleId} used (${alert.count}/${alert.limit} per ${alert.window}); resets at ${alert.resetsAt}`;
+    const who = { agentId: identity.agentId, userId: identity.userId, userName: identity.userName, tool };
+    app.log.warn({ ...who, ...alert }, 'quota alert');
+    const event: AuditEvent = {
+      ...EMPTY_EVENT,
+      ...who,
+      occurredAt: new Date().toISOString(),
+      eventType: 'quota_alert',
+      upstream: splitToolName(tool)?.upstream ?? null,
+      policyRuleId: `quota:${alert.ruleId}`,
+      reason,
+      quotaRemaining: Math.max(0, alert.limit - alert.count),
+    };
+    audit.write(event).catch((err: unknown) => {
+      app.log.error(
+        { err: err instanceof Error ? err.message : String(err) },
+        'audit write failed (quota alert)',
+      );
+    });
+    const webhook = config.quotas.alertWebhook;
+    if (webhook)
+      // Notification only: never awaited, never allowed to slow down or fail the call.
+      fetch(webhook, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'procura.quota_alert', ...who, ...alert, reason }),
+        signal: AbortSignal.timeout(2000),
+      }).catch((err: unknown) => {
+        app.log.warn({ err: err instanceof Error ? err.message : String(err) }, 'quota alert webhook failed');
+      });
+  };
   const upstreams = new Upstreams(
     config.upstreams,
     app.log,
@@ -269,7 +342,7 @@ export function buildApp(config: Config, { audit, inputHashKey, logger: loggerOp
       if (!identity) throw new Error('unauthenticated request reached the MCP handler'); // unreachable by design
       const requestId = authInfo?.extra?.requestId as string;
       return createGatewayServer(
-        { upstreams, audit, inputHashKey, redactor, log: app.log },
+        { upstreams, audit, inputHashKey, redactor, quotas, onQuotaAlert, log: app.log },
         { identity, requestId, policy: policies.engine },
       );
     }),

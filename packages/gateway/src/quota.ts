@@ -45,9 +45,10 @@ export interface QuotaAlert {
   resetsAt: string;
 }
 
+/** `usage`: highest count/limit ratio across matching rules (for metrics); null when no rule matched. */
 export type QuotaResult =
-  | { allowed: true; remaining: number | null; alerts: QuotaAlert[] }
-  | { allowed: false; remaining: 0; reason: string; ruleId: string; alerts: QuotaAlert[] };
+  | { allowed: true; remaining: number | null; usage: number | null; alerts: QuotaAlert[] }
+  | { allowed: false; remaining: 0; usage: number; reason: string; ruleId: string; alerts: QuotaAlert[] };
 
 /**
  * Fixed-window counters per (rule, agent, user, tool). Every matching rule applies; the tightest one decides.
@@ -74,10 +75,11 @@ export class Quotas {
   /** Throws if the store is unavailable: the caller fails closed. */
   async consume(identity: Identity, tool: string): Promise<QuotaResult> {
     const matching = this.#rules.filter((r) => matchesCaller(r, identity, tool));
-    if (matching.length === 0) return { allowed: true, remaining: null, alerts: [] };
+    if (matching.length === 0) return { allowed: true, remaining: null, usage: null, alerts: [] };
     const now = this.#now();
     const alerts: QuotaAlert[] = [];
     let remaining = Infinity;
+    let usage = 0;
     let exceeded: { reason: string; ruleId: string } | undefined;
 
     for (const r of matching) {
@@ -90,6 +92,7 @@ export class Quotas {
       // shortcut: increments every matching rule even when another one denies; use a Lua check-then-incr if that matters.
       const count = await this.#store.increment(key, ttl);
       remaining = Math.min(remaining, Math.max(0, r.limit - count));
+      usage = Math.max(usage, count / r.limit);
       if (count > r.limit) {
         exceeded ??= {
           ruleId: r.id,
@@ -106,8 +109,8 @@ export class Quotas {
       }
     }
     return exceeded
-      ? { allowed: false, remaining: 0, ...exceeded, alerts }
-      : { allowed: true, remaining, alerts };
+      ? { allowed: false, remaining: 0, usage, ...exceeded, alerts }
+      : { allowed: true, remaining, usage, alerts };
   }
 }
 

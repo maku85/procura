@@ -66,14 +66,15 @@ export class Upstreams {
     });
   }
 
-  async callTool(name: string, args: Record<string, unknown> | undefined) {
+  /** `meta` goes to the upstream as request `_meta` (e.g. W3C trace context per the 2026-07-28 spec). */
+  async callTool(name: string, args: Record<string, unknown> | undefined, meta: Record<string, string> = {}) {
     const parsed = splitToolName(name);
     const upstream = parsed && this.#configs.find((u) => u.name === parsed.upstream);
     if (!parsed || !upstream)
       throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${name}`);
     try {
       const client = await this.#client(upstream);
-      return await client.callTool({ name: parsed.tool, arguments: args ?? {} });
+      return await client.callTool({ name: parsed.tool, arguments: args ?? {}, _meta: meta });
     } catch (err) {
       if (err instanceof ProtocolError) throw err; // the upstream answered: pass its error through unchanged
       // Never log arguments here: they are unredacted until M5.

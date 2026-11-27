@@ -32,11 +32,13 @@ services:
       # Least-privilege role: INSERT and SELECT on audit_events only.
       PROCURA_DATABASE_URL: postgres://procura_gateway:${GATEWAY_DB_PASSWORD:-gateway-db-demo}@postgres:5432/procura
       PROCURA_AUDIT_HASH_KEY: ${AUDIT_HASH_KEY:-audit-hash-demo-key}
+      PROCURA_REDIS_URL: redis://redis:6379
     volumes: ['./config:/config:ro']
     ports: ['127.0.0.1:3000:3000']
     depends_on:
       keycloak: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
       notes: { condition: service_healthy }
       customers: { condition: service_healthy }
     healthcheck:

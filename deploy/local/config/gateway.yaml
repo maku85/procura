@@ -29,6 +29,19 @@ redaction:
   #    input: allow
   #    output: redact
 
+# Usage quotas, counted in Redis per (rule, agent, user, tool) over fixed windows (s, m, h, d).
+# Only calls the policy allowed are counted. Alerts at 80% and 100% (log + audit + optional webhook), once per
+# window; calls past the limit are denied. If Redis is down, calls covered by a quota are denied (fail closed).
+quotas:
+  # alertWebhook: https://hooks.example.com/procura
+  rules:
+    - id: support-search
+      agents: [agent-support]
+      users: any
+      tools: ['customers__search']
+      limit: 5
+      window: 1m
+
 # Authorization policy (hot-reloaded on change). Relative to this file.
 policyFile: policy.yaml
 

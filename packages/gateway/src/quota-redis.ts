@@ -22,7 +22,9 @@ export class RedisQuotaStore implements QuotaStore {
     await Promise.race([
       this.#client.connect(),
       new Promise((_, reject) =>
-        setTimeout(() => reject(new Error(`redis not reachable within ${timeoutMs} ms`)), timeoutMs).unref(),
+        setTimeout(() => {
+          reject(new Error(`redis not reachable within ${timeoutMs} ms`));
+        }, timeoutMs).unref(),
       ),
     ]);
   }

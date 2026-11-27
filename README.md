@@ -1,7 +1,7 @@
 # procura
 
 Identity-aware gateway for the Model Context Protocol: every tool call is authenticated, attributed to the human
-it acts for, authorized by versioned policy, and audited. **Work in progress** (milestone M6: quotas and alerts; OpenTelemetry comes in M7).
+it acts for, authorized by versioned policy, and audited. **Work in progress** (milestone M7: OpenTelemetry traces and metrics; OPA adapter comes in M8).
 
 Targets MCP spec **2026-07-28** with the official TypeScript SDK v2 (`@modelcontextprotocol/server` / `client` 2.4.0).
 
@@ -157,6 +157,33 @@ quotas:
   `quota:<rule>` and `quota_remaining = 0`.
 - **Redis down → fail closed** for calls covered by a quota (`Quota service unavailable`, audited as
   `decision = error`); tools without a quota keep working. The client reconnects on its own.
+
+## Observability
+
+The gateway exports OTLP/HTTP to an OpenTelemetry Collector (`OTEL_EXPORTER_OTLP_ENDPOINT`), which sends traces
+to Jaeger and exposes metrics to Prometheus. Without that variable, telemetry is off and costs nothing.
+
+**Traces:** one trace per request, `mcp.request`, with child spans `authn`, `redaction` (input and output),
+`policy`, `quota`, `upstream.call` and `audit.write`. Attributes: `mcp.method.name`, `gen_ai.tool.name`,
+`procura.agent.id`, `procura.user.id`, `procura.decision`, `procura.outcome`, the policy rule and version.
+Never payloads, tokens or error messages: only identifiers, decisions and detector names.
+
+- Every audit row stores its `trace_id`: paste it into Jaeger to see the request behind a decision.
+- An incoming `_meta.traceparent` (2026-07-28 spec) or W3C `traceparent` header continues the caller's trace;
+  upstream calls carry `_meta.traceparent`, so a traced upstream joins the same trace.
+
+**Metrics** (Prometheus names):
+
+| Metric                                   | Labels                                                                |
+| ---------------------------------------- | --------------------------------------------------------------------- |
+| `procura_tool_calls_total`               | `agent`, `tool`, `decision`, `outcome`                                |
+| `procura_denials_total`                  | `agent`, `tool`, `kind` (policy, redaction, quota, quota_unavailable) |
+| `procura_upstream_duration_milliseconds` | `upstream`, `outcome` (histogram)                                     |
+| `procura_quota_usage`                    | `agent`, `tool` (histogram of count/limit)                            |
+| `procura_quota_alerts_total`             | `rule`, `threshold`                                                   |
+
+The user is deliberately **not** a metric label (one series per person does not scale); per-user detail lives
+in traces and the audit log.
 
 ## Use with Claude Code
 

@@ -66,7 +66,7 @@ export const PolicySchema = z.strictObject({
 type Rule = z.infer<typeof Rule>;
 type ArgCondition = z.infer<typeof ArgCondition>;
 
-const globToRegExp = (glob: string) =>
+export const globToRegExp = (glob: string) =>
   new RegExp(
     `^${glob
       .split('*')
@@ -84,6 +84,20 @@ function argHolds(value: unknown, cond: ArgCondition, effect: 'allow' | 'deny'):
   // Too long to check safely: fail closed (a deny condition counts as met, an allow condition as not met).
   if (value.length > MAX_MATCH_LENGTH) return effect === 'deny';
   return new RegExp(cond.matches, 'u').test(value);
+}
+
+/** Shared by policy and quota rules: does this rule apply to this agent, user and tool? */
+export function matchesCaller(
+  r: { agents: 'any' | string[]; users?: 'any' | 'none' | string[]; toolPatterns: RegExp[] },
+  identity: Identity,
+  tool: string,
+): boolean {
+  if (r.agents !== 'any' && !r.agents.includes(identity.agentId)) return false;
+  if (r.users === 'any' && identity.userId === null) return false;
+  if (r.users === 'none' && identity.userId !== null) return false;
+  if (Array.isArray(r.users) && (identity.userName === null || !r.users.includes(identity.userName)))
+    return false;
+  return r.toolPatterns.some((p) => p.test(tool));
 }
 
 interface CompiledRule extends Rule {
@@ -104,12 +118,7 @@ export class YamlPolicyEngine implements PolicyEngine {
   evaluate({ identity, tool, args }: PolicyInput): Promise<Decision> {
     const listing = args === undefined;
     const matching = this.#rules.filter((r) => {
-      if (r.agents !== 'any' && !r.agents.includes(identity.agentId)) return false;
-      if (r.users === 'any' && identity.userId === null) return false;
-      if (r.users === 'none' && identity.userId !== null) return false;
-      if (Array.isArray(r.users) && (identity.userName === null || !r.users.includes(identity.userName)))
-        return false;
-      if (!r.toolPatterns.some((p) => p.test(tool))) return false;
+      if (!matchesCaller(r, identity, tool)) return false;
       if (!r.args) return true;
       // Listing: a conditional allow might apply, a conditional deny might not.
       if (listing) return r.effect === 'allow';

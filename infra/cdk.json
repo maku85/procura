@@ -1,0 +1,6 @@
+{
+  "app": "node bin/procura.ts",
+  "context": {
+    "@aws-cdk/core:checkSecretUsage": true
+  }
+}

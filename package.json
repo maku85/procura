@@ -14,7 +14,9 @@
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:infra": "pnpm --filter @procura/infra test",
+    "synth": "pnpm --filter @procura/infra synth"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

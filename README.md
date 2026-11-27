@@ -1,7 +1,7 @@
 # procura
 
 Identity-aware gateway for the Model Context Protocol: every tool call is authenticated, attributed to the human
-it acts for, authorized by versioned policy, and audited. **Work in progress** (milestone M5: redaction and secret detection; quotas come in M6).
+it acts for, authorized by versioned policy, and audited. **Work in progress** (milestone M6: quotas and alerts; OpenTelemetry comes in M7).
 
 Targets MCP spec **2026-07-28** with the official TypeScript SDK v2 (`@modelcontextprotocol/server` / `client` 2.4.0).
 
@@ -130,6 +130,33 @@ Add your own with `custom: [{ name, pattern, input, output }]`.
 - **Logs and audit copies** are always fully redacted, regardless of the actions above.
 - Detection is pattern-based: it misses secrets with no recognizable shape (a random password) and PII in local
   formats (national phone numbers). It is a safety net, not a guarantee.
+
+## Quotas and alerts
+
+Configured under `quotas:` in [gateway.yaml](deploy/local/config/gateway.yaml):
+
+```yaml
+quotas:
+  alertWebhook: https://hooks.example.com/procura # optional
+  rules:
+    - id: support-search
+      agents: [agent-support] # or: any
+      users: any # same as policies; omit for everyone
+      tools: ['customers__search'] # globs over <upstream>__<tool>
+      limit: 5
+      window: 1m # s, m, h, d (fixed windows)
+```
+
+- Counters are kept in Redis **per rule, agent, user and tool**, so one user cannot exhaust another's quota.
+  Every matching rule applies; the tightest one decides.
+- **Only calls the policy allowed are counted**: an agent hammering denied calls cannot burn the user's quota.
+  Calls that fail upstream still count (they still cost).
+- At **80%** and **100%** of a quota, an alert is emitted **once per window**: a `warn` log line, a `quota_alert`
+  row in the audit log and, if configured, a JSON POST to `alertWebhook` (2 s timeout, never blocks the call).
+- Past the limit, calls are denied with the reason and the reset time; the audit row records
+  `quota:<rule>` and `quota_remaining = 0`.
+- **Redis down → fail closed** for calls covered by a quota (`Quota service unavailable`, audited as
+  `decision = error`); tools without a quota keep working. The client reconnects on its own.
 
 ## Use with Claude Code
 

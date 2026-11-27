@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1031" height="848" viewBox="0 0 1031 848" role="img" aria-label="Output of make demo: the five procura scenarios">
+<style>text{font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;opacity:0}@keyframes l0{0%,3.13%{opacity:0}3.19%,100%{opacity:1}}@keyframes l1{0%,3.88%{opacity:0}3.94%,100%{opacity:1}}@keyframes l2{0%,9.01%{opacity:0}9.07%,100%{opacity:1}}@keyframes l3{0%,9.76%{opacity:0}9.82%,100%{opacity:1}}@keyframes l4{0%,10.51%{opacity:0}10.58%,100%{opacity:1}}@keyframes l5{0%,11.26%{opacity:0}11.33%,100%{opacity:1}}@keyframes l6{0%,12.02%{opacity:0}12.08%,100%{opacity:1}}@keyframes l7{0%,12.77%{opacity:0}12.83%,100%{opacity:1}}@keyframes l8{0%,13.52%{opacity:0}13.58%,100%{opacity:1}}@keyframes l9{0%,14.27%{opacity:0}14.33%,100%{opacity:1}}@keyframes l10{0%,15.02%{opacity:0}15.08%,100%{opacity:1}}@keyframes l11{0%,15.77%{opacity:0}15.83%,100%{opacity:1}}@keyframes l12{0%,16.52%{opacity:0}16.58%,100%{opacity:1}}@keyframes l13{0%,21.65%{opacity:0}21.71%,100%{opacity:1}}@keyframes l14{0%,22.40%{opacity:0}22.47%,100%{opacity:1}}@keyframes l15{0%,23.15%{opacity:0}23.22%,100%{opacity:1}}@keyframes l16{0%,23.90%{opacity:0}23.97%,100%{opacity:1}}@keyframes l17{0%,24.66%{opacity:0}24.72%,100%{opacity:1}}@keyframes l18{0%,29.79%{opacity:0}29.85%,100%{opacity:1}}@keyframes l19{0%,30.54%{opacity:0}30.60%,100%{opacity:1}}@keyframes l20{0%,31.29%{opacity:0}31.35%,100%{opacity:1}}@keyframes l21{0%,32.04%{opacity:0}32.10%,100%{opacity:1}}@keyframes l22{0%,32.79%{opacity:0}32.85%,100%{opacity:1}}@keyframes l23{0%,37.92%{opacity:0}37.98%,100%{opacity:1}}@keyframes l24{0%,38.67%{opacity:0}38.74%,100%{opacity:1}}@keyframes l25{0%,39.42%{opacity:0}39.49%,100%{opacity:1}}@keyframes l26{0%,40.18%{opacity:0}40.24%,100%{opacity:1}}@keyframes l27{0%,40.93%{opacity:0}40.99%,100%{opacity:1}}@keyframes l28{0%,46.06%{opacity:0}46.12%,100%{opacity:1}}@keyframes l29{0%,46.81%{opacity:0}46.87%,100%{opacity:1}}@keyframes l30{0%,47.56%{opacity:0}47.62%,100%{opacity:1}}@keyframes l31{0%,48.31%{opacity:0}48.37%,100%{opacity:1}}@keyframes l32{0%,49.06%{opacity:0}49.12%,100%{opacity:1}}@keyframes l33{0%,49.81%{opacity:0}49.87%,100%{opacity:1}}@keyframes l34{0%,50.56%{opacity:0}50.63%,100%{opacity:1}}@keyframes l35{0%,51.31%{opacity:0}51.38%,100%{opacity:1}}@keyframes l36{0%,52.07%{opacity:0}52.13%,100%{opacity:1}}@keyframes l37{0%,52.82%{opacity:0}52.88%,100%{opacity:1}}@keyframes l38{0%,53.57%{opacity:0}53.63%,100%{opacity:1}}@keyframes l39{0%,54.32%{opacity:0}54.38%,100%{opacity:1}}@keyframes l40{0%,55.07%{opacity:0}55.13%,100%{opacity:1}}@keyframes l41{0%,55.82%{opacity:0}55.88%,100%{opacity:1}}@keyframes l42{0%,56.57%{opacity:0}56.63%,100%{opacity:1}}@keyframes l43{0%,61.70%{opacity:0}61.76%,100%{opacity:1}}</style>
+<rect width="100%" height="100%" rx="8" fill="#0d1117"/>
+<circle cx="20" cy="18" r="6" fill="#ff5f56"/><circle cx="40" cy="18" r="6" fill="#ffbd2e"/><circle cx="60" cy="18" r="6" fill="#27c93f"/>
+<text x="16" y="54" fill="#e6edf3" style="animation:l0 15.98s infinite">$ make demo</text>
+<text x="16" y="72" fill="#c9d1d9" style="animation:l1 15.98s infinite"></text>
+<text x="16" y="90" fill="#e6edf3" font-weight="bold" style="animation:l2 15.98s infinite">1. agent-support, acting for alice, reads customer c1</text>
+<text x="16" y="108" fill="#c9d1d9" style="animation:l3 15.98s infinite">   result: {</text>
+<text x="16" y="126" fill="#c9d1d9" style="animation:l4 15.98s infinite">             "id": "c1",</text>
+<text x="16" y="144" fill="#c9d1d9" style="animation:l5 15.98s infinite">             "name": "Ada Rossi",</text>
+<text x="16" y="162" fill="#c9d1d9" style="animation:l6 15.98s infinite">             "email": "[REDACTED:email]",</text>
+<text x="16" y="180" fill="#c9d1d9" style="animation:l7 15.98s infinite">             "iban": "[REDACTED:iban]",</text>
+<text x="16" y="198" fill="#c9d1d9" style="animation:l8 15.98s infinite">             "phone": "[REDACTED:phone]"</text>
+<text x="16" y="216" fill="#c9d1d9" style="animation:l9 15.98s infinite">           }</text>
+<text x="16" y="234" fill="#3fb950" style="animation:l10 15.98s infinite">   ✔ allowed by policy (support-agent-reads-customers)</text>
+<text x="16" y="252" fill="#3fb950" style="animation:l11 15.98s infinite">   ✔ email, IBAN and phone redacted in the output</text>
+<text x="16" y="270" fill="#c9d1d9" style="animation:l12 15.98s infinite"></text>
+<text x="16" y="288" fill="#e6edf3" font-weight="bold" style="animation:l13 15.98s infinite">2. agent-support, with no user, tries to delete note n1</text>
+<text x="16" y="306" fill="#f85149" style="animation:l14 15.98s infinite">   result: Denied by policy (rule no-writes-without-user): Write operations require a delegated human user</text>
+<text x="16" y="324" fill="#3fb950" style="animation:l15 15.98s infinite">   ✔ denied: writes need a delegated human user</text>
+<text x="16" y="342" fill="#3fb950" style="animation:l16 15.98s infinite">   ✔ n1 still exists: the call never reached the notes server</text>
+<text x="16" y="360" fill="#c9d1d9" style="animation:l17 15.98s infinite"></text>
+<text x="16" y="378" fill="#e6edf3" font-weight="bold" style="animation:l18 15.98s infinite">3. agent-ops, acting for bob, puts a (fake) AWS access key in a note</text>
+<text x="16" y="396" fill="#f85149" style="animation:l19 15.98s infinite">   result: Denied: Input contains aws_access_key: blocked by the redaction policy</text>
+<text x="16" y="414" fill="#3fb950" style="animation:l20 15.98s infinite">   ✔ blocked by the redaction policy, before policy evaluation</text>
+<text x="16" y="432" fill="#3fb950" style="animation:l21 15.98s infinite">   ✔ the key is not echoed back</text>
+<text x="16" y="450" fill="#c9d1d9" style="animation:l22 15.98s infinite"></text>
+<text x="16" y="468" fill="#e6edf3" font-weight="bold" style="animation:l23 15.98s infinite">4. agent-support, acting for alice, searches customers until the quota (5 per minute) runs out</text>
+<text x="16" y="486" fill="#c9d1d9" style="animation:l24 15.98s infinite">   5 calls allowed, call 6 denied</text>
+<text x="16" y="504" fill="#f85149" style="animation:l25 15.98s infinite">   result: Denied: Quota exceeded: 5 calls per 1m (quota support-search); resets at 2026-11-27T12:46:00.000Z</text>
+<text x="16" y="522" fill="#3fb950" style="animation:l26 15.98s infinite">   ✔ denied at the limit, with the reset time</text>
+<text x="16" y="540" fill="#c9d1d9" style="animation:l27 15.98s infinite"></text>
+<text x="16" y="558" fill="#e6edf3" font-weight="bold" style="animation:l28 15.98s infinite">5. audit: everything agent-support did for alice during this demo</text>
+<text x="16" y="576" fill="#8b949e" style="animation:l29 15.98s infinite">   #14   tool_call   customers__get_customer  allow [support-agent-reads-customers] success</text>
+<text x="16" y="594" fill="#8b949e" style="animation:l30 15.98s infinite">   #18   tool_call   customers__search        allow [support-agent-reads-customers] success</text>
+<text x="16" y="612" fill="#8b949e" style="animation:l31 15.98s infinite">   #19   tool_call   customers__search        allow [support-agent-reads-customers] success</text>
+<text x="16" y="630" fill="#8b949e" style="animation:l32 15.98s infinite">   #20   tool_call   customers__search        allow [support-agent-reads-customers] success</text>
+<text x="16" y="648" fill="#8b949e" style="animation:l33 15.98s infinite">   #21   quota_alert customers__search        80% of quota support-search used (4/5 per 1m); resets at 2026-11-27T12:46:00.000Z</text>
+<text x="16" y="666" fill="#8b949e" style="animation:l34 15.98s infinite">   #22   tool_call   customers__search        allow [support-agent-reads-customers] success</text>
+<text x="16" y="684" fill="#8b949e" style="animation:l35 15.98s infinite">   #23   quota_alert customers__search        100% of quota support-search used (5/5 per 1m); resets at 2026-11-27T12:46:00.000Z</text>
+<text x="16" y="702" fill="#8b949e" style="animation:l36 15.98s infinite">   #24   tool_call   customers__search        allow [support-agent-reads-customers] success</text>
+<text x="16" y="720" fill="#8b949e" style="animation:l37 15.98s infinite">   #25   tool_call   customers__search        deny [quota:support-search] </text>
+<text x="16" y="738" fill="#3fb950" style="animation:l38 15.98s infinite">   ✔ scenario 1 is in the audit log</text>
+<text x="16" y="756" fill="#3fb950" style="animation:l39 15.98s infinite">   ✔ the quota alerts are in the audit log</text>
+<text x="16" y="774" fill="#3fb950" style="animation:l40 15.98s infinite">   ✔ no unredacted PII in the audit rows</text>
+<text x="16" y="792" fill="#3fb950" style="animation:l41 15.98s infinite">   ✔ hash chain intact (25 events)</text>
+<text x="16" y="810" fill="#c9d1d9" style="animation:l42 15.98s infinite"></text>
+<text x="16" y="828" fill="#3fb950" style="animation:l43 15.98s infinite">✔ all 5 scenarios behaved as expected</text>
+</svg>

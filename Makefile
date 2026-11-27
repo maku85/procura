@@ -3,13 +3,15 @@
 AUDITOR_URL = postgres://procura_auditor:$(AUDITOR_DB_PASSWORD)@localhost:5432/procura
 COMPOSE = docker compose -f deploy/local/compose.yaml --env-file $(or $(wildcard .env),.env.example)
 
-.PHONY: up up-opa down logs demo test check token audit audit-verify opa-test
+.PHONY: up up-opa down logs demo demo-svg test check token audit audit-verify opa-test
 up: ## start the local stack and wait until healthy
 	$(COMPOSE) up -d --build --wait
 up-opa: ## same stack, with the gateway deciding through OPA (Rego in deploy/local/opa)
 	OPA_URL=http://opa:8181 $(COMPOSE) up -d --build --wait
 demo: ## run the five scripted scenarios against the running stack
 	@node packages/demo-agent/src/demo.ts
+demo-svg: ## regenerate docs/demo.svg (the README animation) from a fresh demo run
+	@node packages/demo-agent/src/demo.ts | node packages/demo-agent/src/demo-svg.ts > docs/demo.svg
 down: ## stop the stack and delete its volumes
 	$(COMPOSE) down -v
 logs:

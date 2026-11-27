@@ -7,6 +7,8 @@ of secrets and PII, metered, traced, and written to a tamper-evident audit log. 
 filter traffic; procura is built so that, months later, you can prove **which agent did what, for whom, under
 which rule, with which result**.
 
+![make demo: an allowed call with PII redacted, a write denied without a user, a secret blocked, a quota running out, and the audit trail with its hash chain verified](docs/demo.svg)
+
 > **Deployable, verified in CI, not deployed.** Everything runs locally at zero cost with Docker Compose. The
 > AWS CDK stack is synthesized and checked by cdk-nag and CDK tests in CI, but has never been deployed.
 
@@ -353,6 +355,7 @@ make opa-test     # Rego unit tests
 pnpm synth        # AWS CDK synth with cdk-nag
 pnpm test:infra   # CDK assertion tests
 make logs         # follow the stack's logs
+make demo-svg     # regenerate docs/demo.svg (the animation above) from a fresh demo run
 ```
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs all of it on every push and pull request,

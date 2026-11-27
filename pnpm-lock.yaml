@@ -55,7 +55,11 @@ importers:
         specifier: 2.1149.0
         version: 2.1149.0
 
-  packages/demo-agent: {}
+  packages/demo-agent:
+    dependencies:
+      '@modelcontextprotocol/client':
+        specifier: 2.4.0
+        version: 2.4.0
 
   packages/demo-servers:
     dependencies:

@@ -1,7 +1,7 @@
 # procura
 
 Identity-aware gateway for the Model Context Protocol: every tool call is authenticated, attributed to the human
-it acts for, authorized by versioned policy, and audited. **Work in progress** (milestone M8: OPA policy engine; AWS CDK and CI come in M9).
+it acts for, authorized by versioned policy, and audited. **Work in progress** (milestone M9: AWS CDK stack and CI; documentation and threat model come in M10).
 
 Targets MCP spec **2026-07-28** with the official TypeScript SDK v2 (`@modelcontextprotocol/server` / `client` 2.4.0).
 
@@ -208,6 +208,79 @@ Never payloads, tokens or error messages: only identifiers, decisions and detect
 
 The user is deliberately **not** a metric label (one series per person does not scale); per-user detail lives
 in traces and the audit log.
+
+## AWS deployment: deployable, verified in CI, not deployed
+
+> **Deployable, verified in CI, not deployed.** The CDK stack in [infra/](infra/) is synthesized and checked by
+> cdk-nag (AwsSolutions) and by CDK assertion tests on every CI run, without AWS credentials. It has never been
+> deployed: nothing below has run against a real AWS account.
+
+```sh
+pnpm synth       # cdk synth; any unacknowledged cdk-nag finding fails it
+pnpm test:infra  # CDK assertion tests
+```
+
+What the stack defines (environment-agnostic, no context lookups):
+
+- **Network:** VPC across 2 AZs with public, private (egress) and isolated subnets; VPC flow logs.
+- **Gateway:** ECS Fargate service (2 tasks, private subnets) behind an internet-facing ALB. HTTPS listener with
+  a `CertificateArn` parameter, HTTP redirected to HTTPS, access logs to S3, invalid headers dropped.
+  Each task runs three containers: `migrate` (runs the migrations as DB owner, then exits), `gateway` (starts
+  only if `migrate` succeeded; read-only root filesystem) and an **AWS Distro for OpenTelemetry** sidecar
+  (traces to X-Ray, metrics to CloudWatch via EMF).
+- **Audit store:** RDS for PostgreSQL 17, encrypted, multi-AZ, isolated subnets, deletion protection; owner
+  credentials in Secrets Manager with rotation. The gateway connects as `procura_gateway`, not the owner.
+- **Quota store:** ElastiCache for Redis, encrypted in transit and at rest, multi-AZ, AUTH token from Secrets
+  Manager.
+- **Identity:** Cognito user pool (Essentials plan), resource server `procura-gateway` (scope `tools`) and
+  client-credentials app clients `agent-support` and `agent-ops`. The gateway uses `auth.profile: cognito`.
+- **Least privilege:** the task role can only write X-Ray traces and its own metrics log group. Every secret
+  reaches containers through Secrets Manager; the image bakes in [deploy/aws/config/](deploy/aws/config/)
+  (config and policy as code), with deployment-specific values injected as `${...}` placeholders.
+
+cdk-nag findings that are acknowledged rather than fixed, each with its reason in
+[procura-stack.ts](infra/lib/procura-stack.ts): S1 (the access-log bucket itself), IAM5 (X-Ray needs `*`), ECS2
+(plain environment variables are non-secret), SMG4 (static DB role passwords rotate by redeploying), COG3/COG8
+(Plus plan is a cost decision), EC23 (the public ALB).
+
+### Cognito and token exchange: what is verified and what is not
+
+- **Supported by Cognito:** since 2026-11-12, Cognito supports RFC 8693 token exchange (Essentials and Plus
+  plans). With an actor token it issues an `act` claim naming the agent, which procura's identity model already
+  reads. Cognito does **not** evaluate `may_act`: deciding which agent may act for which user is left to
+  procura's policy, which is where it belongs here.
+- **In the stack:** the agent clients get `ExplicitAuthFlows: [ALLOW_TOKEN_EXCHANGE_DELEGATION]`, set through
+  an L1 override because CDK 2.278 has no L2 support. The CloudFormation docs list the value, but the schema
+  bundled with CDK 2.278 does not yet, so synth warns (acknowledged). **Unverified until deployed:** that
+  CloudFormation accepts it, and that Cognito allows it on a client-credentials client.
+- **Claim mapping:** Cognito puts `client_id` on user tokens too and has no `aud` on access tokens, so the
+  `cognito` profile maps identity differently from Keycloak (machine token: `sub == client_id`; audience: the
+  `procura-gateway/...` scope). It is covered by unit tests on Cognito-shaped tokens, not against a live pool.
+- **Alternative** if Cognito's behavior turns out to differ: run Keycloak on Fargate (the local stack's IdP);
+  the gateway accepts any OIDC issuer.
+
+### Known gaps of the AWS stack
+
+- **No gateway→upstream credentials:** how your upstream MCP servers authenticate the gateway is
+  deployment-specific, so `upstreamAuth` is not configured on AWS.
+- **TLS to RDS:** the gateway uses `PGSSLMODE=require`; certificate verification needs the RDS CA bundle in the
+  image, which is not wired yet.
+- **ALB access logs** use the per-region ELB account mapping; regions launched after August 2022 (which use a
+  service principal instead) are not covered.
+- **The policy references agent ids through placeholders** (Cognito generates client ids at deploy time), a
+  small compromise on "policy as pure code".
+
+## Continuous integration
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml), on every push and pull request (all actions pinned to
+commit SHAs, read-only permissions, no deploy job):
+
+| Job           | What it runs                                                                        |
+| ------------- | ----------------------------------------------------------------------------------- |
+| `check`       | lint, format check, typecheck, unit tests, Rego unit tests                          |
+| `integration` | the full Compose stack; integration tests with the YAML engine, then again with OPA |
+| `docker`      | builds the gateway, demo servers and AWS gateway images                             |
+| `infra`       | `cdk synth` with cdk-nag, CDK assertion tests                                       |
 
 ## Use with Claude Code
 

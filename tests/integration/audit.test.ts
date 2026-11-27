@@ -176,7 +176,8 @@ describe('audit query CLI', () => {
     expect(out).toContain('"Write operations require a delegated human user"');
   });
 
-  it('records the policy loaded at gateway startup', () => {
+  // With OPA the gateway watches no policy file (OPA reloads itself), so there is no policy_reload event.
+  it.skipIf(process.env.OPA_URL)('records the policy loaded at gateway startup', () => {
     expect(cli('audit', 'query', '--type', 'policy_reload')).toContain('policy_reload');
   });
 

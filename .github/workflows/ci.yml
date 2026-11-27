@@ -54,6 +54,9 @@ jobs:
       - run: pnpm test:integration
       - name: Same suite with the gateway deciding through OPA
         # down first: Redis quota counters and once-per-window alerts from the first pass would leak into this one
+        # OPA_URL also tells the suite which engine it is testing
+        env:
+          OPA_URL: http://opa:8181
         run: make down && make up-opa && pnpm test:integration
       - name: Stack logs on failure
         if: failure()

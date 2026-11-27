@@ -45,13 +45,23 @@ describe('scenario 4: quota through the gateway', () => {
       }),
     );
     let denied = '';
+    let calls = 0;
     // Earlier tests may have used part of this minute's quota; a window rollover just needs a few more calls.
-    for (let i = 0; i < 12 && !denied; i++) {
+    while (!denied && calls < 12) {
       const r = (await client.callTool({ name: 'customers__search', arguments: { query: 'a' } })) as {
         isError?: boolean;
         content: { text: string }[];
       };
-      if (r.isError) denied = r.content[0]!.text;
+      calls++;
+      if (!r.isError) continue;
+      denied = r.content[0]!.text;
+      // Used up entirely (the demo test does that), so this window's alerts are already gone: wait for the reset.
+      const resetsAt = /resets at (\S+)$/.exec(denied)?.[1];
+      if (calls === 1 && resetsAt) {
+        await new Promise((res) => setTimeout(res, Math.max(0, Date.parse(resetsAt) - Date.now()) + 200));
+        denied = '';
+        calls = 0;
+      }
     }
     await client.close();
     expect(denied).toMatch(/^Denied: Quota exceeded: 5 calls per 1m \(quota support-search\); resets at /);
@@ -66,5 +76,5 @@ describe('scenario 4: quota through the gateway', () => {
     );
     await db.end();
     expect(rows.map((r) => r.reason.split(' ')[0])).toEqual(expect.arrayContaining(['80%', '100%']));
-  });
+  }, 90_000); // may wait up to a minute for the quota window to reset
 });

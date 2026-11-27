@@ -103,8 +103,9 @@ describe('gateway container', () => {
       'customers__get_customer',
       'customers__search',
     ]);
-    const result = await client.callTool({ name: 'customers__search', arguments: { query: 'mia' } });
-    expect(JSON.stringify(result.content)).toContain('Mia Verdi');
+    // get_customer, not search: search has a quota that the demo and quota tests use up
+    const result = await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c2' } });
+    expect(JSON.stringify(result.content)).toContain('Luca Bianchi');
     await client.close();
   });
 

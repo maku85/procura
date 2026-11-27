@@ -53,7 +53,8 @@ jobs:
       - run: make up
       - run: pnpm test:integration
       - name: Same suite with the gateway deciding through OPA
-        run: make up-opa && pnpm test:integration
+        # down first: Redis quota counters and once-per-window alerts from the first pass would leak into this one
+        run: make down && make up-opa && pnpm test:integration
       - name: Stack logs on failure
         if: failure()
         run: docker compose -f deploy/local/compose.yaml logs --no-color > compose.log

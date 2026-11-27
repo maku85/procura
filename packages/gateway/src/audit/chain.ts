@@ -1,6 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
 
-export type EventType = 'tool_call' | 'policy_reload' | 'quota_alert';
+export type EventType = 'tool_call' | 'tool_call_intent' | 'policy_reload' | 'quota_alert';
 
 /** One audit row. Everything but `occurredAt` and `eventType` is nullable: not every event type fills every column. */
 export interface AuditEvent {
@@ -103,4 +103,15 @@ export function verifyChain(rows: ChainedRow[]): VerifyResult {
     prev = row.rowHash;
   }
   return { ok: true, rows: rows.length, head: prev };
+}
+
+const callKey = (e: AuditEvent) => `${e.requestId ?? ''}\0${e.tool ?? ''}`;
+
+/**
+ * Intents with no tool_call row for the same request and tool: calls forwarded upstream whose outcome was never
+ * recorded (the gateway or Postgres failed mid-call), or that are still in flight.
+ */
+export function callsWithoutOutcome(rows: ChainedRow[]): ChainedRow[] {
+  const done = new Set(rows.filter((r) => r.event.eventType === 'tool_call').map((r) => callKey(r.event)));
+  return rows.filter((r) => r.event.eventType === 'tool_call_intent' && !done.has(callKey(r.event)));
 }

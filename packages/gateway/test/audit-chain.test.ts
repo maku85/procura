@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  callsWithoutOutcome,
   canonicalJson,
   computeRowHash,
   GENESIS_HASH,
@@ -108,5 +109,23 @@ describe('verifyChain', () => {
     const truncated = verifyChain(chain(5).slice(0, 3));
     expect(truncated.ok).toBe(true);
     expect(full.ok && truncated.ok && full.head !== truncated.head).toBe(true);
+  });
+});
+
+describe('callsWithoutOutcome', () => {
+  it('finds intents with no tool_call row for the same request and tool', () => {
+    const row = (id: number, e: Partial<AuditEvent>): ChainedRow => ({
+      id,
+      event: event(id, e),
+      prevHash: '',
+      rowHash: '',
+    });
+    const rows = [
+      row(1, { eventType: 'tool_call_intent', requestId: 'a', outcome: null }),
+      row(2, { eventType: 'tool_call', requestId: 'a' }),
+      row(3, { eventType: 'tool_call_intent', requestId: 'b', outcome: null }), // outcome lost
+      row(4, { eventType: 'tool_call', requestId: 'c' }), // denied: no intent, nothing missing
+    ];
+    expect(callsWithoutOutcome(rows).map((r) => r.id)).toEqual([3]);
   });
 });

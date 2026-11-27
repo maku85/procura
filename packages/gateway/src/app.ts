@@ -156,6 +156,18 @@ export function createGatewayServer(
       inputRedacted: input.redacted,
       inputHash: inputHash(inputHashKey, args),
     };
+    const write = (e: AuditEvent) =>
+      inSpan('audit.write', { 'procura.audit.event_type': e.eventType }, async () => {
+        try {
+          await audit.write(e);
+        } catch (err) {
+          log.error(
+            { err: err instanceof Error ? err.message : String(err), tool: name },
+            'audit write failed',
+          );
+          throw new ProtocolError(-32603, 'Audit log unavailable');
+        }
+      });
     const record = async (outcome: Partial<AuditEvent>) => {
       const final = { ...event, ...outcome, latencyMs: Math.round(performance.now() - started) };
       log.info(
@@ -184,17 +196,7 @@ export function createGatewayServer(
       });
       if (final.decision !== 'allow')
         metrics.denials.add(1, { agent: identity.agentId, tool: name, kind: denialKind(final) });
-      await inSpan('audit.write', {}, async () => {
-        try {
-          await audit.write(final);
-        } catch (err) {
-          log.error(
-            { err: err instanceof Error ? err.message : String(err), tool: name },
-            'audit write failed',
-          );
-          throw new ProtocolError(-32603, 'Audit log unavailable');
-        }
-      });
+      await write(final);
     };
 
     // Secrets in the input stop the call before policy evaluation; the message names the kind, never the value.
@@ -262,6 +264,16 @@ export function createGatewayServer(
       await record({ decision: 'deny', policyRuleId: `quota:${quota.ruleId}`, reason: quota.reason });
       return errorResult(`Denied: ${quota.reason}`);
     }
+
+    // Recorded before the call is forwarded: if the outcome row is lost (gateway or Postgres failing mid-call),
+    // the call still shows up, as an intent without an outcome. If this write fails, the call is never forwarded.
+    await write({
+      ...event,
+      ...decided,
+      occurredAt: new Date().toISOString(),
+      eventType: 'tool_call_intent',
+      latencyMs: Math.round(performance.now() - started),
+    });
 
     let result;
     const upstreamStarted = performance.now();

@@ -19,7 +19,7 @@
 ## The tools/call pipeline, and why this order
 
 ```
-authn → input redaction → policy → quota → upstream call → output redaction → audit
+authn → input redaction → policy → quota → audit intent → upstream call → output redaction → audit
 ```
 
 1. **authn first:** nothing else runs for an unknown caller. The raw token stops here.
@@ -29,7 +29,10 @@ authn → input redaction → policy → quota → upstream call → output reda
    user's budget with calls it was never allowed to make.
 4. **Quota before the upstream:** the point is to stop the cost before it happens.
 5. **Output redaction before anything leaves the gateway,** including upstream error messages.
-6. **Audit last,** with the outcome. Every exit of the pipeline (deny, error, success) writes exactly one row.
+6. **Audit intent before the upstream:** an allowed call is recorded before it is forwarded, and not forwarded
+   if that write fails, so a side effect never happens without a row.
+7. **Audit last,** with the outcome. Every exit of the pipeline (deny, error, success) writes exactly one
+   outcome row; an intent without one is a call whose result was lost (`make audit-verify` lists them).
 
 Each step is a child span of the request's trace; the audit row stores the trace id.
 

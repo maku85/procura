@@ -10,7 +10,8 @@ people who might want to change it, and be queryable by agent, user and time.
 ## Decision
 
 - One table, `audit_events`, in PostgreSQL. One row per tool call (allowed, denied or failed) and per policy or
-  quota event.
+  quota event, plus a `tool_call_intent` row written before an allowed call is forwarded (no forward without
+  it), so a call whose outcome row is lost still leaves a trace.
 - **Append-only by privilege:** the gateway's role has `INSERT` + `SELECT`; the auditor's role `SELECT`;
   migrations run as the owner in a separate step. Triggers block `UPDATE`, `DELETE`, `TRUNCATE` even for the owner.
 - **Tamper-evident by hash chain:** `row_hash = sha256(prev_hash + canonical row)`, appends serialized with an

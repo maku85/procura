@@ -58,10 +58,11 @@ sequenceDiagram
   G->>G: input redaction: secrets in arguments? → deny
   G->>G: policy: may agent-support call this tool for alice? → allow / deny + rule + reason
   G->>G: quota: (agent, user, tool) under its limit? alert at 80% and 100%
+  G->>D: intent row: who, for whom, tool, decision, rule (if this write fails, the call is not forwarded)
   G->>S: tools/call get_customer {id: c1} with the gateway's own token
   S-->>G: {email, iban, phone, ...}
   G->>G: output redaction: email, IBAN, phone → [REDACTED:*]
-  G->>D: one audit row: who, for whom, tool, decision, rule, outcome, latency, trace id
+  G->>D: outcome row: who, for whom, tool, decision, rule, outcome, latency, trace id
   G-->>A: redacted result (or the reason it was denied)
 ```
 
@@ -261,11 +262,13 @@ quota-covered calls are denied (fail closed).
 make audit ARGS="--agent agent-support --user alice --from 2026-11-27T00:00:00Z --to 2026-11-28T00:00:00Z"
 make audit ARGS="--agent agent-support --user none"   # the agent acting alone
 make audit ARGS="--type quota_alert --json"
-make audit-verify                                     # recompute the hash chain
+make audit-verify                                     # recompute the hash chain, list calls without an outcome
 ```
 
 One row per tool call (allowed, denied, failed) and per policy or quota event, in the Postgres table
-`audit_events`. The gateway's role can only insert and select; triggers block updates and deletes even for the
+`audit_events`. An allowed call also gets a `tool_call_intent` row **before** it is forwarded; if that write
+fails, the call is denied and never reaches the upstream. An intent without its outcome row is a call whose
+result was lost (the gateway or Postgres failed mid-call): `make audit-verify` lists them. The gateway's role can only insert and select; triggers block updates and deletes even for the
 owner; a hash chain makes edits, deletions and reordering detectable. Inputs and outputs are stored redacted,
 plus an HMAC of the input. Each row carries the trace id of its request.
 
@@ -315,8 +318,8 @@ Honest list, roughly by importance:
   does not detect instructions in tool outputs, and passes upstream tool descriptions through unscanned.
 - **The audit hash chain is not anchored outside Postgres**: an owner who drops the triggers can rewrite the
   whole tail consistently, and truncating the newest rows is undetectable. Keep the head hash elsewhere.
-- **The audit row of an allowed call is written after the upstream call**: a Postgres failure in between leaves
-  a side effect without a row.
+- **A call's outcome can still be lost**: if Postgres fails mid-call, the side effect happened and its intent
+  row records who asked for it, but not whether it succeeded or what it returned.
 - **Redaction is pattern-based**: shapeless secrets and local-format PII pass.
 - **Upstreams see the gateway, not the user** (no per-user identity propagation), and one gateway token works
   at every upstream.

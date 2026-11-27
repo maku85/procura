@@ -1,7 +1,7 @@
 // procura CLI: `migrate`, `audit query`, `audit verify`. Connection strings come from the environment.
 import { parseArgs } from 'node:util';
 import pg from 'pg';
-import { verifyChain } from './audit/chain.ts';
+import { callsWithoutOutcome, verifyChain } from './audit/chain.ts';
 import { migrate } from './audit/migrate.ts';
 import { queryEvents, readChain, type AuditQuery } from './audit/postgres.ts';
 
@@ -47,9 +47,17 @@ if (command === 'migrate') {
   const pool = new pg.Pool({ connectionString: env('PROCURA_AUDITOR_DATABASE_URL') });
   try {
     if (command === 'audit verify') {
-      const result = verifyChain(await readChain(pool));
-      if (result.ok) console.log(`OK: ${result.rows} events, chain intact. Head: ${result.head}`);
-      else {
+      const rows = await readChain(pool);
+      const result = verifyChain(rows);
+      if (result.ok) {
+        console.log(`OK: ${result.rows} events, chain intact. Head: ${result.head}`);
+        // Not tampering: calls forwarded upstream whose outcome row is missing (lost, or still in flight).
+        const open = callsWithoutOutcome(rows);
+        if (open.length > 0)
+          console.log(
+            `WARNING: ${open.length} forwarded call(s) without a recorded outcome: event id ${open.map((r) => r.id).join(', ')}`,
+          );
+      } else {
         console.error(
           `TAMPERED: ${result.problem} at event id ${result.brokenAtId} (${result.rows} events verified before it)`,
         );
@@ -71,7 +79,7 @@ if (command === 'migrate') {
         }
         const user = e.userName ?? e.userId;
         const who = e.agentId ? (user ? `${e.agentId} for ${user}` : `${e.agentId} (alone)`) : '-';
-        const what = e.eventType === 'tool_call' ? (e.tool ?? '') : `policy ${e.policyVersion ?? ''}`;
+        const what = e.eventType.startsWith('tool_call') ? (e.tool ?? '') : `policy ${e.policyVersion ?? ''}`;
         const decision = e.decision ? `${e.decision}${e.policyRuleId ? ` [${e.policyRuleId}]` : ''}` : '';
         const result = [e.outcome, e.errorCode, e.latencyMs === null ? null : `${e.latencyMs}ms`]
           .filter(Boolean)

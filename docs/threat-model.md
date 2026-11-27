@@ -141,8 +141,10 @@ Someone with database access edits or deletes rows to hide what an agent did.
   from the edit onward and recompute a consistent chain, and deleting the newest rows is undetectable. Keep the
   head hash printed by `make audit-verify` somewhere the database owner cannot write (a ticket, a signed log,
   object lock storage).
-- The audit row of an allowed call is written **after** the upstream call: if Postgres fails in between, the
-  side effect happened without a row (the client gets an error).
+- An allowed call is recorded twice: a `tool_call_intent` row before it is forwarded (if that write fails, the
+  call is denied), and the outcome row after. If Postgres fails in between, the side effect happened and only
+  the intent records it: who, for whom, which tool and input, but not the result. `make audit-verify` lists
+  such calls (test: `packages/gateway/test/gateway.test.ts`, "fails the call without forwarding it").
 
 ## 7. Denial of wallet
 

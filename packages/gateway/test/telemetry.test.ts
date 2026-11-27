@@ -114,7 +114,8 @@ describe('traces', () => {
     const trace = callSpans(root!.spanContext().traceId);
     expect(trace.map((s) => s.name).sort()).toEqual(
       [
-        'audit.write',
+        'audit.write', // the intent, before upstream.call
+        'audit.write', // the outcome
         'authn',
         'mcp.request',
         'policy',

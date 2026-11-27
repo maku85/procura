@@ -437,19 +437,44 @@ describe('audit trail', () => {
     await client.close();
   });
 
-  it('fails the call when the audit log cannot be written', async () => {
+  it('writes an intent before forwarding an allowed call, and the outcome after', async () => {
     const client = await connect(adminToken);
+    const before = audit.events.length;
+    await client.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } });
+    await client.close();
+    const [intent, outcome] = audit.events.slice(before);
+    expect(intent).toMatchObject({ eventType: 'tool_call_intent', decision: 'allow', outcome: null });
+    expect(outcome).toMatchObject({ eventType: 'tool_call', outcome: 'success' });
+    expect(intent?.requestId).toBe(outcome?.requestId);
+    expect(intent?.inputHash).toBe(outcome?.inputHash);
+  });
+
+  it('a denied call writes no intent', async () => {
+    const client = await connect(agentToken);
+    const before = audit.events.length;
+    await client.callTool({ name: 'notes__delete_note', arguments: { id: 'n1' } });
+    await client.close();
+    expect(audit.events.slice(before).map((e) => e.eventType)).toEqual(['tool_call']);
+  });
+
+  it('when the audit log cannot be written, fails the call without forwarding it', async () => {
+    const client = await connect(adminToken);
+    const created = await client.callTool({
+      name: 'notes__create_note',
+      arguments: { title: 't', body: 'b' },
+    });
+    const { id } = JSON.parse((created.content as { text: string }[])[0]!.text) as { id: string };
     audit.failing = true;
     try {
-      await expect(
-        client.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } }),
-      ).rejects.toMatchObject({
+      await expect(client.callTool({ name: 'notes__delete_note', arguments: { id } })).rejects.toMatchObject({
         message: expect.stringContaining('Audit log unavailable') as unknown,
       });
     } finally {
       audit.failing = false;
-      await client.close();
     }
+    const read = await client.callTool({ name: 'notes__read_note', arguments: { id } });
+    expect(read.isError).toBeFalsy(); // the delete never reached the notes server
+    await client.close();
   });
 });
 

@@ -2,7 +2,7 @@
 // Exits 1 if any scenario does not behave as expected, so it doubles as an end-to-end check.
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import pg from 'pg';
-import { verifyChain } from '../../gateway/src/audit/chain.ts';
+import { callsWithoutOutcome, verifyChain } from '../../gateway/src/audit/chain.ts';
 import { queryEvents, readChain } from '../../gateway/src/audit/postgres.ts';
 import { agentToken, delegatedToken, type AgentId } from './keycloak.ts';
 
@@ -123,7 +123,9 @@ heading(4, 'agent-support, acting for alice, searches customers until the quota 
 heading(5, 'audit: everything agent-support did for alice during this demo');
 {
   const db = new pg.Pool({ connectionString: AUDITOR_DB, max: 1 });
-  const rows = await queryEvents(db, { agent: 'agent-support', user: 'alice', from: startedAt });
+  const all = await queryEvents(db, { agent: 'agent-support', user: 'alice', from: startedAt });
+  // Intents (written before each forwarded call) are checked below rather than listed.
+  const rows = all.filter((r) => r.event.eventType !== 'tool_call_intent');
   for (const { id, event: e } of rows) {
     const result =
       e.eventType === 'quota_alert'
@@ -147,6 +149,7 @@ heading(5, 'audit: everything agent-support did for alice during this demo');
     rows.every((r) => !JSON.stringify(r.event).includes('ada.rossi@example.com')),
     'no unredacted PII in the audit rows',
   );
+  expectThat(callsWithoutOutcome(all).length === 0, 'every forwarded call has a recorded outcome');
   expectThat(chain.ok, `hash chain intact (${chain.rows} events)`);
 }
 

@@ -16,7 +16,7 @@
     "@opentelemetry/resources": "3.2.0",
     "@opentelemetry/sdk-metrics": "3.2.0",
     "@opentelemetry/sdk-trace": "3.2.0",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.10",
     "jose": "^6.2.18",
     "pg": "^8.23.1",
     "redis": "^6.4.0",

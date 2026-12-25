@@ -4,3 +4,10 @@ cdk.out/
 coverage/
 .env
 *.log
+
+# agent files and private notes: local only
+AGENTS.md
+CLAUDE.md
+CLAUDE.local.md
+.claude/settings.local.json
+notes/

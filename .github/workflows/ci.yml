@@ -4,6 +4,7 @@ name: ci
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -15,7 +16,7 @@ concurrency:
 
 jobs:
   check:
-    name: lint, format, typecheck, unit tests, Rego tests
+    name: typecheck, lint, unit tests, Rego tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -28,10 +29,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm format:check
-      - run: pnpm typecheck
-      - run: pnpm test
+      - run: pnpm check
       - name: Rego unit tests
         run: docker run --rm -v "$PWD/deploy/local/opa:/p:ro" openpolicyagent/opa:1.23.0 test -v /p
 
@@ -100,3 +98,14 @@ jobs:
       # No AWS credentials anywhere: the stack is environment-agnostic. Unacknowledged cdk-nag findings fail synth.
       - run: pnpm synth
       - run: pnpm test:infra
+
+  # Single required check for branch rules, so adding or renaming jobs needs no settings change.
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [check, integration, docker, infra]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: All jobs succeeded
+        run: test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = false

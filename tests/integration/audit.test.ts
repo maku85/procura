@@ -1,8 +1,8 @@
 // Runs against the Compose stack: the append-only guarantees are enforced by Postgres, so test them there.
 import { execFileSync } from 'node:child_process';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import pg from 'pg';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { agentToken, delegatedToken } from '../../packages/demo-agent/src/keycloak.ts';
 import { verifyChain } from '../../packages/gateway/src/audit/chain.ts';
 import { readChain } from '../../packages/gateway/src/audit/postgres.ts';
@@ -44,7 +44,9 @@ const cli = (...args: string[]) =>
 let since: string;
 beforeAll(async () => {
   since = new Date(Date.now() - 1000).toISOString();
-  await call(await delegatedToken('agent-support', 'alice'), 'customers__get_customer', { id: 'c1' });
+  await call(await delegatedToken('agent-support', 'alice'), 'customers__get_customer', {
+    id: 'c1',
+  });
   await call(await agentToken('agent-support'), 'notes__delete_note', { id: 'n1' });
 });
 
@@ -105,9 +107,13 @@ describe('hash chain', () => {
 
 describe('redaction end to end', () => {
   it('scenario 1: PII in a customer record is redacted in the response and in the audit row', async () => {
-    const result = await call(await delegatedToken('agent-support', 'alice'), 'customers__get_customer', {
-      id: 'c2',
-    });
+    const result = await call(
+      await delegatedToken('agent-support', 'alice'),
+      'customers__get_customer',
+      {
+        id: 'c2',
+      },
+    );
     const customer = JSON.parse(result.content[0]!.text) as Record<string, string>;
     expect(customer).toMatchObject({
       name: 'Luca Bianchi',
@@ -171,7 +177,16 @@ describe('audit query CLI', () => {
   });
 
   it('--user none shows the agent acting alone, including denials with their reason', () => {
-    const out = cli('audit', 'query', '--agent', 'agent-support', '--user', 'none', '--from', since);
+    const out = cli(
+      'audit',
+      'query',
+      '--agent',
+      'agent-support',
+      '--user',
+      'none',
+      '--from',
+      since,
+    );
     expect(out).toContain('notes__delete_note  deny [no-writes-without-user]');
     expect(out).toContain('"Write operations require a delegated human user"');
   });

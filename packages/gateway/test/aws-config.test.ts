@@ -1,10 +1,10 @@
 // The AWS config and policy are only exercised by `cdk synth` otherwise: validate them here.
+
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { loadConfig } from '../src/config.ts';
+import { expandEnv, loadConfig } from '../src/config.ts';
 import { YamlPolicyEngine } from '../src/policy.ts';
-import { expandEnv } from '../src/config.ts';
-import { readFileSync } from 'node:fs';
 
 const dir = fileURLToPath(new URL('../../../deploy/aws/config/', import.meta.url));
 const env = {
@@ -34,10 +34,17 @@ describe('deploy/aws config', () => {
       tokenId: null,
       expiresAt: 0,
     };
-    expect((await policy.evaluate({ identity, tool: 'tools__get_order', args: {} })).effect).toBe('allow');
+    expect((await policy.evaluate({ identity, tool: 'tools__get_order', args: {} })).effect).toBe(
+      'allow',
+    );
     expect(
-      (await policy.evaluate({ identity: { ...identity, userId: null }, tool: 'tools__delete_x', args: {} }))
-        .effect,
+      (
+        await policy.evaluate({
+          identity: { ...identity, userId: null },
+          tool: 'tools__delete_x',
+          args: {},
+        })
+      ).effect,
     ).toBe('deny');
   });
   it('refuses to start when a variable is missing', () => {

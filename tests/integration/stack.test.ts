@@ -1,6 +1,7 @@
 // Runs against the Compose stack (`make up`). Locks in the Keycloak behavior the gateway's identity model relies on.
-import { describe, expect, it } from 'vitest';
+
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { describe, expect, it } from 'vitest';
 import {
   agentToken,
   delegatedToken,
@@ -11,7 +12,10 @@ import {
 const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 const ACCESS_TOKEN = 'urn:ietf:params:oauth:token-type:access_token';
 const claims = (jwt: string | undefined) =>
-  JSON.parse(Buffer.from(jwt?.split('.')[1] ?? '', 'base64url').toString()) as Record<string, unknown>;
+  JSON.parse(Buffer.from(jwt?.split('.')[1] ?? '', 'base64url').toString()) as Record<
+    string,
+    unknown
+  >;
 
 describe('keycloak realm', () => {
   it('agent alone: azp is the agent and client_id marks a service account', async () => {
@@ -39,7 +43,11 @@ describe('keycloak realm', () => {
 
   it('rejects exchange from a client without standard token exchange enabled', async () => {
     const { status } = await tokenRequest(
-      { grant_type: EXCHANGE, subject_token: await userToken('alice'), subject_token_type: ACCESS_TOKEN },
+      {
+        grant_type: EXCHANGE,
+        subject_token: await userToken('alice'),
+        subject_token_type: ACCESS_TOKEN,
+      },
       'procura-gateway:gateway-demo-secret',
     );
     expect(status).toBe(400);
@@ -47,7 +55,11 @@ describe('keycloak realm', () => {
 
   it('rejects exchange with a wrong client secret', async () => {
     const { status } = await tokenRequest(
-      { grant_type: EXCHANGE, subject_token: await userToken('alice'), subject_token_type: ACCESS_TOKEN },
+      {
+        grant_type: EXCHANGE,
+        subject_token: await userToken('alice'),
+        subject_token_type: ACCESS_TOKEN,
+      },
       'agent-ops:wrong',
     );
     expect(status).toBe(401);
@@ -66,7 +78,9 @@ describe.each([
   });
 
   it('refuses an agent token: only the gateway may call upstreams', async () => {
-    expect((await post({ authorization: `Bearer ${await agentToken('agent-ops')}` })).status).toBe(401);
+    expect((await post({ authorization: `Bearer ${await agentToken('agent-ops')}` })).status).toBe(
+      401,
+    );
   });
 });
 
@@ -104,7 +118,10 @@ describe('gateway container', () => {
       'customers__search',
     ]);
     // get_customer, not search: search has a quota that the demo and quota tests use up
-    const result = await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c2' } });
+    const result = await client.callTool({
+      name: 'customers__get_customer',
+      arguments: { id: 'c2' },
+    });
     expect(JSON.stringify(result.content)).toContain('Luca Bianchi');
     await client.close();
   });
@@ -116,14 +133,18 @@ describe('gateway container', () => {
     expect(JSON.stringify(read.content)).toContain('Welcome');
     const del = await client.callTool({ name: 'notes__delete_note', arguments: { id: 'n1' } });
     expect(del.isError).toBe(true);
-    expect(JSON.stringify(del.content)).toContain('Write operations require a delegated human user');
+    expect(JSON.stringify(del.content)).toContain(
+      'Write operations require a delegated human user',
+    );
     await client.close();
   });
 
   it('user-based rule: agent-support for bob cannot read customers', async () => {
     const client = await gatewayClient(await delegatedToken('agent-support', 'bob'));
     const result = await client.callTool({ name: 'customers__search', arguments: { query: 'a' } });
-    expect(JSON.stringify(result.content)).toContain('bob is not authorized to access customer data');
+    expect(JSON.stringify(result.content)).toContain(
+      'bob is not authorized to access customer data',
+    );
     await client.close();
   });
 });

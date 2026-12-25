@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type AuditEvent,
+  type ChainedRow,
   callsWithoutOutcome,
   canonicalJson,
   computeRowHash,
   GENESIS_HASH,
   inputHash,
   verifyChain,
-  type AuditEvent,
-  type ChainedRow,
 } from '../src/audit/chain.ts';
 
 const event = (i: number, extra: Partial<AuditEvent> = {}): AuditEvent => ({
@@ -71,7 +71,10 @@ describe('verifyChain', () => {
 
   it('accepts jsonb read back with different key order', () => {
     const rows = chain(2);
-    rows[0] = { ...rows[0]!, event: { ...rows[0]!.event, outputRedacted: { a: [1, { c: 3, d: 2 }], b: 1 } } };
+    rows[0] = {
+      ...rows[0]!,
+      event: { ...rows[0]!.event, outputRedacted: { a: [1, { c: 3, d: 2 }], b: 1 } },
+    };
     expect(verifyChain(rows).ok).toBe(true);
   });
 

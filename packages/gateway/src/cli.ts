@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import pg from 'pg';
 import { callsWithoutOutcome, verifyChain } from './audit/chain.ts';
 import { migrate } from './audit/migrate.ts';
-import { queryEvents, readChain, type AuditQuery } from './audit/postgres.ts';
+import { type AuditQuery, queryEvents, readChain } from './audit/postgres.ts';
 
 const USAGE = `usage:
   procura migrate                    (PROCURA_ADMIN_DATABASE_URL, PROCURA_GATEWAY_DB_PASSWORD, PROCURA_AUDITOR_DB_PASSWORD)
@@ -79,8 +79,12 @@ if (command === 'migrate') {
         }
         const user = e.userName ?? e.userId;
         const who = e.agentId ? (user ? `${e.agentId} for ${user}` : `${e.agentId} (alone)`) : '-';
-        const what = e.eventType.startsWith('tool_call') ? (e.tool ?? '') : `policy ${e.policyVersion ?? ''}`;
-        const decision = e.decision ? `${e.decision}${e.policyRuleId ? ` [${e.policyRuleId}]` : ''}` : '';
+        const what = e.eventType.startsWith('tool_call')
+          ? (e.tool ?? '')
+          : `policy ${e.policyVersion ?? ''}`;
+        const decision = e.decision
+          ? `${e.decision}${e.policyRuleId ? ` [${e.policyRuleId}]` : ''}`
+          : '';
         const result = [e.outcome, e.errorCode, e.latencyMs === null ? null : `${e.latencyMs}ms`]
           .filter(Boolean)
           .join(' ');

@@ -55,4 +55,5 @@ ${text.join('\n')}
 `;
 }
 
-if (process.argv[1] === import.meta.filename) process.stdout.write(renderSvg(readFileSync(0, 'utf8')));
+if (process.argv[1] === import.meta.filename)
+  process.stdout.write(renderSvg(readFileSync(0, 'utf8')));

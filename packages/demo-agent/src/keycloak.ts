@@ -16,7 +16,9 @@ export const USERS: Record<string, string> = {
 export async function tokenRequest(params: Record<string, string>, basicAuth?: string) {
   const res = await fetch(TOKEN_URL, {
     method: 'POST',
-    headers: basicAuth ? { authorization: `Basic ${Buffer.from(basicAuth).toString('base64')}` } : {},
+    headers: basicAuth
+      ? { authorization: `Basic ${Buffer.from(basicAuth).toString('base64')}` }
+      : {},
     body: new URLSearchParams(params),
   });
   return { status: res.status, body: (await res.json()) as Record<string, string> };

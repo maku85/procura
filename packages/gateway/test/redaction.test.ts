@@ -57,7 +57,9 @@ describe('built-in detectors', () => {
 
 describe('Redactor', () => {
   it('walks nested objects and arrays without mutating the original', () => {
-    const value = { a: ['x ada@example.com', { b: 'AKIAIOSFODNN7EXAMPLE', n: 1, t: true, z: null }] };
+    const value = {
+      a: ['x ada@example.com', { b: 'AKIAIOSFODNN7EXAMPLE', n: 1, t: true, z: null }],
+    };
     const { redacted, found } = r.redact(value);
     expect(redacted).toEqual({
       a: ['x [REDACTED:email]', { b: '[REDACTED:aws_access_key]', n: 1, t: true, z: null }],

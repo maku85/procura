@@ -12,7 +12,9 @@ interface Detector {
 function ibanValid(match: string): boolean {
   const iban = match.replace(/ /g, '');
   if (iban.length < 15 || iban.length > 34) return false;
-  const digits = (iban.slice(4) + iban.slice(0, 4)).replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55));
+  const digits = (iban.slice(4) + iban.slice(0, 4)).replace(/[A-Z]/g, (c) =>
+    String(c.charCodeAt(0) - 55),
+  );
   let rem = 0;
   for (const d of digits) rem = (rem * 10 + Number(d)) % 97;
   return rem === 1;
@@ -23,7 +25,8 @@ export const BUILTIN_DETECTORS = [
   {
     name: 'private_key',
     // A BEGIN line without END (truncated key) still redacts everything after it: fail closed.
-    pattern: /-----BEGIN[A-Z ]*PRIVATE KEY-----(?:[\s\S]*?-----END[A-Z ]*PRIVATE KEY-----|[\s\S]*)/g,
+    pattern:
+      /-----BEGIN[A-Z ]*PRIVATE KEY-----(?:[\s\S]*?-----END[A-Z ]*PRIVATE KEY-----|[\s\S]*)/g,
   },
   { name: 'aws_access_key', pattern: /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g },
   { name: 'jwt', pattern: /\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g },
@@ -38,7 +41,10 @@ export const BUILTIN_DETECTORS = [
     pattern: /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b/g,
     validate: ibanValid,
   },
-  { name: 'email', pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/g },
+  {
+    name: 'email',
+    pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/g,
+  },
   {
     name: 'phone', // international format only (+CC ...), 8-15 digits (E.164): local formats are too ambiguous
     pattern: /\+\d{1,3}(?:[ .-]?\(?\d{1,4}\)?){2,5}/g,
@@ -51,7 +57,13 @@ export const BUILTIN_DETECTORS = [
 
 export type BuiltinName = (typeof BUILTIN_DETECTORS)[number]['name'];
 const BUILTIN_NAMES = BUILTIN_DETECTORS.map((d) => d.name) as [BuiltinName, ...BuiltinName[]];
-const SECRETS = new Set<string>(['private_key', 'aws_access_key', 'jwt', 'bearer_token', 'api_key']);
+const SECRETS = new Set<string>([
+  'private_key',
+  'aws_access_key',
+  'jwt',
+  'bearer_token',
+  'api_key',
+]);
 
 const validRegex = z.string().refine((s) => {
   try {
@@ -99,17 +111,21 @@ export class Redactor {
 
   constructor(config: RedactionConfig = { detectors: {}, custom: [] }) {
     // Defaults: secrets are blocked on input; everything is redacted on output and in logs.
-    const builtins = BUILTIN_DETECTORS.map((d): ActiveDetector => ({
-      ...d,
-      input: config.detectors[d.name]?.input ?? (SECRETS.has(d.name) ? 'block' : 'allow'),
-      output: config.detectors[d.name]?.output ?? 'redact',
-    }));
-    const custom = config.custom.map((c): ActiveDetector => ({
-      name: c.name,
-      pattern: new RegExp(c.pattern, 'g'),
-      input: c.input ?? 'allow',
-      output: c.output ?? 'redact',
-    }));
+    const builtins = BUILTIN_DETECTORS.map(
+      (d): ActiveDetector => ({
+        ...d,
+        input: config.detectors[d.name]?.input ?? (SECRETS.has(d.name) ? 'block' : 'allow'),
+        output: config.detectors[d.name]?.output ?? 'redact',
+      }),
+    );
+    const custom = config.custom.map(
+      (c): ActiveDetector => ({
+        name: c.name,
+        pattern: new RegExp(c.pattern, 'g'),
+        input: c.input ?? 'allow',
+        output: c.output ?? 'redact',
+      }),
+    );
     this.#detectors = [...builtins, ...custom];
   }
 
@@ -134,7 +150,9 @@ export class Redactor {
     }
     // Class instances (e.g. HTTP requests in log calls) are left alone: they can be cyclic, and serializers trim them.
     if (!isPlainObject(value)) return value;
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, this.#scan(v, detectors, found)]));
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, this.#scan(v, detectors, found)]),
+    );
   }
 
   /** Every detector applied: for logs and audit copies, regardless of the configured actions. */
@@ -144,7 +162,10 @@ export class Redactor {
   }
 
   /** Tool input: which detectors with action `block` fired, plus a fully redacted copy for the audit log. */
-  inspectInput(args: Record<string, unknown>): { blocked: string[]; redacted: Record<string, unknown> } {
+  inspectInput(args: Record<string, unknown>): {
+    blocked: string[];
+    redacted: Record<string, unknown>;
+  } {
     const { redacted, found } = this.redact(args);
     const blocking = new Set(this.#detectors.filter((d) => d.input === 'block').map((d) => d.name));
     return { blocked: found.filter((n) => blocking.has(n)), redacted };

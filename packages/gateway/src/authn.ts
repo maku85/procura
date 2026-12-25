@@ -1,4 +1,4 @@
-import { errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
+import { errors, type JWTPayload, type JWTVerifyGetKey, jwtVerify } from 'jose';
 
 /** Who is calling (agent) and for whom (user). `userId === null` means the agent acts on its own behalf. */
 export interface Identity {
@@ -43,9 +43,15 @@ export function identityFromClaims(c: JWTPayload, profile: ClaimProfile = 'keycl
 
   if (c.act !== undefined) {
     const act = c.act as Record<string, unknown> | null;
-    const agentId = typeof act === 'object' && act ? (str(act.client_id) ?? str(act.sub)) : undefined;
+    const agentId =
+      typeof act === 'object' && act ? (str(act.client_id) ?? str(act.sub)) : undefined;
     if (!agentId) throw new AuthError('malformed act claim');
-    return { ...base, agentId, userId: sub, userName: str(c.preferred_username) ?? str(c.username) ?? null };
+    return {
+      ...base,
+      agentId,
+      userId: sub,
+      userName: str(c.preferred_username) ?? str(c.username) ?? null,
+    };
   }
 
   if (profile === 'cognito') {
@@ -83,7 +89,17 @@ function checkCognitoAudience(c: JWTPayload, audience: string): void {
 }
 
 /** Asymmetric algorithms only: `none` and HMAC (key-confusion attacks) are never accepted. */
-const ALGORITHMS = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'EdDSA'];
+const ALGORITHMS = [
+  'RS256',
+  'RS384',
+  'RS512',
+  'PS256',
+  'PS384',
+  'PS512',
+  'ES256',
+  'ES384',
+  'EdDSA',
+];
 
 export function createVerifier({ issuer, audience, jwks, profile = 'keycloak' }: VerifierOptions) {
   return async (token: string): Promise<Identity> => {

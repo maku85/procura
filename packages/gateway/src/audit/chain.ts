@@ -87,7 +87,8 @@ export interface ChainedRow {
 }
 
 export type VerifyResult =
-  { ok: true; rows: number; head: string } | { ok: false; rows: number; brokenAtId: number; problem: string };
+  | { ok: true; rows: number; head: string }
+  | { ok: false; rows: number; brokenAtId: number; problem: string };
 
 /**
  * Verifies rows in id order. Detects edits, deletions in the middle, insertions and reordering.
@@ -97,9 +98,19 @@ export function verifyChain(rows: ChainedRow[]): VerifyResult {
   let prev = GENESIS_HASH;
   for (const [i, row] of rows.entries()) {
     if (row.prevHash !== prev)
-      return { ok: false, rows: i, brokenAtId: row.id, problem: 'prev_hash does not match the previous row' };
+      return {
+        ok: false,
+        rows: i,
+        brokenAtId: row.id,
+        problem: 'prev_hash does not match the previous row',
+      };
     if (computeRowHash(prev, row.event) !== row.rowHash)
-      return { ok: false, rows: i, brokenAtId: row.id, problem: 'row content does not match row_hash' };
+      return {
+        ok: false,
+        rows: i,
+        brokenAtId: row.id,
+        problem: 'row content does not match row_hash',
+      };
     prev = row.rowHash;
   }
   return { ok: true, rows: rows.length, head: prev };
@@ -112,6 +123,10 @@ const callKey = (e: AuditEvent) => `${e.requestId ?? ''}\0${e.tool ?? ''}`;
  * recorded (the gateway or Postgres failed mid-call), or that are still in flight.
  */
 export function callsWithoutOutcome(rows: ChainedRow[]): ChainedRow[] {
-  const done = new Set(rows.filter((r) => r.event.eventType === 'tool_call').map((r) => callKey(r.event)));
-  return rows.filter((r) => r.event.eventType === 'tool_call_intent' && !done.has(callKey(r.event)));
+  const done = new Set(
+    rows.filter((r) => r.event.eventType === 'tool_call').map((r) => callKey(r.event)),
+  );
+  return rows.filter(
+    (r) => r.event.eventType === 'tool_call_intent' && !done.has(callKey(r.event)),
+  );
 }

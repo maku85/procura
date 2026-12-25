@@ -1,7 +1,7 @@
 import { createRemoteJWKSet } from 'jose';
 import { createCustomersServer } from './customers.ts';
 import { createNotesServer } from './notes.ts';
-import { serve, type ServeAuth } from './serve.ts';
+import { type ServeAuth, serve } from './serve.ts';
 
 const factories = { notes: createNotesServer, customers: createCustomersServer };
 const name = process.argv[2];
@@ -17,5 +17,12 @@ if (process.env.AUTH_DISABLED !== 'true') {
     throw new Error('set AUTH_ISSUER and AUTH_JWKS_URL (or AUTH_DISABLED=true)');
   auth = { issuer: AUTH_ISSUER, audience: name, jwks: createRemoteJWKSet(new URL(AUTH_JWKS_URL)) };
 }
-await serve(factories[name], Number(PORT ?? 3000), (ALLOWED_HOSTS ?? 'localhost,127.0.0.1').split(','), auth);
-console.log(JSON.stringify({ msg: 'listening', server: name, port: PORT ?? 3000, auth: Boolean(auth) }));
+await serve(
+  factories[name],
+  Number(PORT ?? 3000),
+  (ALLOWED_HOSTS ?? 'localhost,127.0.0.1').split(','),
+  auth,
+);
+console.log(
+  JSON.stringify({ msg: 'listening', server: name, port: PORT ?? 3000, auth: Boolean(auth) }),
+);

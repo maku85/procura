@@ -1,7 +1,7 @@
-import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { AddressInfo } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createCustomersServer } from '../src/customers.ts';
 import { createNotesServer } from '../src/notes.ts';
 import { serve } from '../src/serve.ts';
@@ -35,11 +35,13 @@ describe('notes server over Streamable HTTP', () => {
 
   it('creates, reads and deletes a note across stateless requests', async () => {
     const created = JSON.parse(
-      firstText(await client.callTool({ name: 'create_note', arguments: { title: 't', body: 'b' } })),
+      firstText(
+        await client.callTool({ name: 'create_note', arguments: { title: 't', body: 'b' } }),
+      ),
     ) as { id: string };
-    expect(firstText(await client.callTool({ name: 'read_note', arguments: { id: created.id } }))).toContain(
-      '"title":"t"',
-    );
+    expect(
+      firstText(await client.callTool({ name: 'read_note', arguments: { id: created.id } })),
+    ).toContain('"title":"t"');
     await client.callTool({ name: 'delete_note', arguments: { id: created.id } });
     const missing = await client.callTool({ name: 'read_note', arguments: { id: created.id } });
     expect(missing.isError).toBe(true);
@@ -59,7 +61,9 @@ describe('customers server', () => {
   });
 
   it('returns fake PII unredacted (redaction is the gateway job)', async () => {
-    const text = firstText(await client.callTool({ name: 'get_customer', arguments: { id: 'c1' } }));
+    const text = firstText(
+      await client.callTool({ name: 'get_customer', arguments: { id: 'c1' } }),
+    );
     expect(text).toContain('ada.rossi@example.com');
     expect(text).toContain('GB82WEST12345698765432');
   });

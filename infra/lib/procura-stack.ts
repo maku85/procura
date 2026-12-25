@@ -6,8 +6,8 @@ import {
   Duration,
   RemovalPolicy,
   Stack,
-  Validations,
   type StackProps,
+  Validations,
 } from 'aws-cdk-lib';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -57,7 +57,8 @@ export class ProcuraStack extends Stack {
 
     const certificateArn = new CfnParameter(this, 'CertificateArn', {
       description: 'ACM certificate ARN for the HTTPS listener (placeholder until deployed)',
-      default: 'arn:aws:acm:us-east-1:111111111111:certificate/00000000-0000-0000-0000-000000000000',
+      default:
+        'arn:aws:acm:us-east-1:111111111111:certificate/00000000-0000-0000-0000-000000000000',
     });
     const publicHost = new CfnParameter(this, 'PublicHostName', {
       description: 'DNS name clients use for the gateway (Host header allowlist and resource URL)',
@@ -82,11 +83,20 @@ export class ProcuraStack extends Stack {
     const albSg = new ec2.SecurityGroup(this, 'AlbSg', { vpc, description: 'procura ALB' });
     albSg.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), 'HTTPS from clients');
     albSg.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(80), 'HTTP, redirected to HTTPS');
-    const appSg = new ec2.SecurityGroup(this, 'AppSg', { vpc, description: 'procura gateway tasks' });
+    const appSg = new ec2.SecurityGroup(this, 'AppSg', {
+      vpc,
+      description: 'procura gateway tasks',
+    });
     appSg.addIngressRule(albSg, ec2.Port.tcp(3000), 'from the ALB only');
-    const dbSg = new ec2.SecurityGroup(this, 'DbSg', { vpc, description: 'procura audit database' });
+    const dbSg = new ec2.SecurityGroup(this, 'DbSg', {
+      vpc,
+      description: 'procura audit database',
+    });
     dbSg.addIngressRule(appSg, ec2.Port.tcp(DB_PORT), 'from gateway tasks only');
-    const redisSg = new ec2.SecurityGroup(this, 'RedisSg', { vpc, description: 'procura quota store' });
+    const redisSg = new ec2.SecurityGroup(this, 'RedisSg', {
+      vpc,
+      description: 'procura quota store',
+    });
     redisSg.addIngressRule(appSg, ec2.Port.tcp(REDIS_PORT), 'from gateway tasks only');
 
     // --- Identity: Cognito (the gateway accepts any OIDC issuer; this is the AWS-native one) ---------------
@@ -151,7 +161,10 @@ export class ProcuraStack extends Stack {
       'GatewayDbPassword',
       'procura_gateway DB role (INSERT+SELECT on audit_events)',
     );
-    const auditorDbPassword = generated('AuditorDbPassword', 'procura_auditor DB role (SELECT only)');
+    const auditorDbPassword = generated(
+      'AuditorDbPassword',
+      'procura_auditor DB role (SELECT only)',
+    );
     const auditHashKey = generated('AuditHashKey', 'HMAC key for audited tool inputs');
     const redisToken = generated('RedisAuthToken', 'ElastiCache AUTH token');
 
@@ -203,7 +216,9 @@ export class ProcuraStack extends Stack {
       vpc,
       containerInsightsV2: ecs.ContainerInsights.ENABLED,
     });
-    const logGroup = new logs.LogGroup(this, 'Logs', { retention: logs.RetentionDays.THREE_MONTHS });
+    const logGroup = new logs.LogGroup(this, 'Logs', {
+      retention: logs.RetentionDays.THREE_MONTHS,
+    });
     const metricsLogGroup = new logs.LogGroup(this, 'MetricsLogs', {
       logGroupName: '/procura/metrics',
       retention: logs.RetentionDays.THREE_MONTHS,
@@ -338,7 +353,11 @@ export class ProcuraStack extends Stack {
     alb.node.addDependency(accessLogs);
     alb.addListener('Http', {
       port: 80,
-      defaultAction: elbv2.ListenerAction.redirect({ protocol: 'HTTPS', port: '443', permanent: true }),
+      defaultAction: elbv2.ListenerAction.redirect({
+        protocol: 'HTTPS',
+        port: '443',
+        permanent: true,
+      }),
     });
     const https = alb.addListener('Https', {
       port: 443,
@@ -380,7 +399,8 @@ export class ProcuraStack extends Stack {
     });
     Validations.of(taskDef).acknowledge({
       id: 'AwsSolutions-IAM5[Resource::*]',
-      reason: 'X-Ray trace and sampling APIs do not support resource-level permissions (resource must be *).',
+      reason:
+        'X-Ray trace and sampling APIs do not support resource-level permissions (resource must be *).',
     });
     Validations.of(taskDef).acknowledge({
       id: 'AwsSolutions-ECS2',

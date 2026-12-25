@@ -11,39 +11,39 @@ rules:
   - id: support-agent-reads-customers
     agents: [agent-support]
     users: any
-    tools: ['customers__get_*', 'customers__search']
+    tools: ["customers__get_*", "customers__search"]
     effect: allow
 
   - id: agents-manage-notes-for-users
     agents: [agent-support, agent-ops]
     users: any
-    tools: ['notes__*']
+    tools: ["notes__*"]
     effect: allow
 
   - id: agents-read-notes-alone
     agents: any
     users: none
-    tools: ['notes__read_note']
+    tools: ["notes__read_note"]
     effect: allow
 
   - id: no-writes-without-user
     agents: any
     users: none
-    tools: ['*__create_*', '*__update_*', '*__delete_*']
+    tools: ["*__create_*", "*__update_*", "*__delete_*"]
     effect: deny
-    reason: 'Write operations require a delegated human user'
+    reason: "Write operations require a delegated human user"
 
   - id: bob-no-customer-data
     agents: any
     users: [bob]
-    tools: ['customers__*']
+    tools: ["customers__*"]
     effect: deny
-    reason: 'bob is not authorized to access customer data'
+    reason: "bob is not authorized to access customer data"
 
   - id: restricted-customer
     agents: any
     users: any
-    tools: ['customers__get_customer']
+    tools: ["customers__get_customer"]
     args: { id: { in: [c3] } }
     effect: deny
-    reason: 'Customer c3 is under legal hold'
+    reason: "Customer c3 is under legal hold"

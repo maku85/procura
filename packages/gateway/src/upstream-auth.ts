@@ -21,7 +21,9 @@ export function clientCredentialsProvider({
   async function fetchToken(): Promise<string> {
     const res = await fetch(tokenUrl, {
       method: 'POST',
-      headers: { authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}` },
+      headers: {
+        authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`,
+      },
       body: new URLSearchParams({ grant_type: 'client_credentials' }),
     });
     if (!res.ok) throw new Error(`token endpoint returned ${res.status}`);

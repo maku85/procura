@@ -1,12 +1,12 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
+  type CryptoKey,
   createLocalJWKSet,
   exportJWK,
   generateKeyPair,
-  SignJWT,
   type JWTPayload,
-  type CryptoKey,
+  SignJWT,
 } from 'jose';
 
 /** A minimal OIDC issuer for tests: JWKS endpoint, client-credentials token endpoint, and a token signer. */
@@ -47,13 +47,16 @@ export async function startFakeIdp(): Promise<FakeIdp> {
   };
   const server: Server = createServer((req, res) => {
     if (req.url === '/jwks') {
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ keys: [jwk] }));
+      res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ keys: [jwk] }));
       return;
     }
     if (req.url === '/token' && req.method === 'POST') {
       idp.tokenRequests++;
       const ok =
-        req.headers.authorization === `Basic ${Buffer.from('procura-gateway:s3cret').toString('base64')}`;
+        req.headers.authorization ===
+        `Basic ${Buffer.from('procura-gateway:s3cret').toString('base64')}`;
       if (!ok) {
         res.writeHead(401).end();
         return;
@@ -75,6 +78,10 @@ export async function startFakeIdp(): Promise<FakeIdp> {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  Object.assign(idp, { issuer: `${base}/realms/test`, jwksUrl: `${base}/jwks`, tokenUrl: `${base}/token` });
+  Object.assign(idp, {
+    issuer: `${base}/realms/test`,
+    jwksUrl: `${base}/jwks`,
+    tokenUrl: `${base}/token`,
+  });
   return idp;
 }

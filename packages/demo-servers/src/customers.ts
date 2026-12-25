@@ -41,8 +41,12 @@ export function createCustomersServer(): McpServer {
 
   server.registerTool(
     'search',
-    { description: 'Search customers by name', inputSchema: z.object({ query: z.string().min(1) }) },
-    ({ query }) => text(customers.filter((c) => c.name.toLowerCase().includes(query.toLowerCase()))),
+    {
+      description: 'Search customers by name',
+      inputSchema: z.object({ query: z.string().min(1) }),
+    },
+    ({ query }) =>
+      text(customers.filter((c) => c.name.toLowerCase().includes(query.toLowerCase()))),
   );
 
   return server;

@@ -100,7 +100,10 @@ export function matchesCaller(
   if (r.agents !== 'any' && !r.agents.includes(identity.agentId)) return false;
   if (r.users === 'any' && identity.userId === null) return false;
   if (r.users === 'none' && identity.userId !== null) return false;
-  if (Array.isArray(r.users) && (identity.userName === null || !r.users.includes(identity.userName)))
+  if (
+    Array.isArray(r.users) &&
+    (identity.userName === null || !r.users.includes(identity.userName))
+  )
     return false;
   return r.toolPatterns.some((p) => p.test(tool));
 }

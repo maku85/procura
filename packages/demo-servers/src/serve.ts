@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
-import { createMcpHandler, type McpServerFactory } from '@modelcontextprotocol/server';
 import { hostHeaderValidation, toNodeHandler } from '@modelcontextprotocol/node';
-import { jwtVerify, type JWTVerifyGetKey } from 'jose';
+import { createMcpHandler, type McpServerFactory } from '@modelcontextprotocol/server';
+import { type JWTVerifyGetKey, jwtVerify } from 'jose';
 
 export interface ServeAuth {
   issuer: string;

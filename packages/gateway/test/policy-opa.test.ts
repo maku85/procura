@@ -1,14 +1,14 @@
 import { createServer, type Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createNotesServer } from '@procura/demo-servers/notes';
 import { serve } from '@procura/demo-servers/serve';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.ts';
 import { ConfigSchema } from '../src/config.ts';
 import { OpaPolicyEngine } from '../src/policy-opa.ts';
 import { who } from './demo-policy-cases.ts';
-import { startFakeIdp, type FakeIdp } from './fake-idp.ts';
+import { type FakeIdp, startFakeIdp } from './fake-idp.ts';
 import { MemoryAuditSink } from './memory-audit.ts';
 
 /** A stand-in OPA: records requests and answers whatever the test sets. */
@@ -18,10 +18,15 @@ const opa: HttpServer = createServer((req, res) => {
   let raw = '';
   req.on('data', (c: Buffer) => (raw += c.toString()));
   req.on('end', () => {
-    requests.push({ url: req.url ?? '', body: JSON.parse(raw) as { input: Record<string, unknown> } });
+    requests.push({
+      url: req.url ?? '',
+      body: JSON.parse(raw) as { input: Record<string, unknown> },
+    });
     setTimeout(
       () =>
-        res.writeHead(reply.status, { 'content-type': 'application/json' }).end(JSON.stringify(reply.body)),
+        res
+          .writeHead(reply.status, { 'content-type': 'application/json' })
+          .end(JSON.stringify(reply.body)),
       reply.delayMs ?? 0,
     );
   });
@@ -48,13 +53,23 @@ describe('OpaPolicyEngine', () => {
       tool: 'notes__read_note',
       args: { id: 'n1' },
     });
-    expect(d).toEqual({ effect: 'allow', ruleId: 'r1', reason: 'allowed by rule r1', version: 'v7' });
+    expect(d).toEqual({
+      effect: 'allow',
+      ruleId: 'r1',
+      reason: 'allowed by rule r1',
+      version: 'v7',
+    });
     expect(engine.version).toBe('v7');
     expect(requests[0]).toEqual({
       url: '/v1/data/procura/decision',
       body: {
         input: {
-          identity: { agentId: 'agent-support', userId: 'alice-uuid', userName: 'alice', scopes: [] },
+          identity: {
+            agentId: 'agent-support',
+            userId: 'alice-uuid',
+            userName: 'alice',
+            scopes: [],
+          },
           tool: 'notes__read_note',
           args: { id: 'n1' },
           listing: false,
@@ -71,7 +86,11 @@ describe('OpaPolicyEngine', () => {
   it.each([
     ['an HTTP error', { status: 500, body: { code: 'internal_error' } }, 'OPA returned HTTP 500'],
     ['an undefined decision (policy not loaded)', { status: 200, body: {} }, 'is undefined'],
-    ['a malformed decision', { status: 200, body: { result: { effect: 'yes' } } }, 'does not match'],
+    [
+      'a malformed decision',
+      { status: 200, body: { result: { effect: 'yes' } } },
+      'does not match',
+    ],
     [
       'an allow without a version',
       { status: 200, body: { result: { ...allow, version: '' } } },
@@ -121,7 +140,9 @@ describe('gateway with the OPA engine', () => {
       policy: { engine: 'opa', url: opaUrl, timeoutMs: 200 },
       publicUrl: 'http://localhost:3000',
       auth: { issuer: idp.issuer, audience: 'procura-gateway', jwksUrl: idp.jwksUrl },
-      upstreams: [{ name: 'notes', url: `http://localhost:${(notes.address() as AddressInfo).port}/mcp` }],
+      upstreams: [
+        { name: 'notes', url: `http://localhost:${(notes.address() as AddressInfo).port}/mcp` },
+      ],
     });
     app = buildApp(config, { audit, inputHashKey: 'k', logger: false });
     await app.listen({ host: '127.0.0.1', port: 0 });

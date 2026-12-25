@@ -1,5 +1,11 @@
 import pg from 'pg';
-import { COLUMNS, computeRowHash, GENESIS_HASH, type AuditEvent, type ChainedRow } from './chain.ts';
+import {
+  type AuditEvent,
+  type ChainedRow,
+  COLUMNS,
+  computeRowHash,
+  GENESIS_HASH,
+} from './chain.ts';
 
 /** Where the gateway sends audit events. Postgres in production; an in-memory sink in unit tests. */
 export interface AuditSink {
@@ -72,7 +78,10 @@ export interface AuditQuery {
   eventType?: string;
 }
 
-export async function queryEvents(db: pg.ClientBase | pg.Pool, q: AuditQuery): Promise<ChainedRow[]> {
+export async function queryEvents(
+  db: pg.ClientBase | pg.Pool,
+  q: AuditQuery,
+): Promise<ChainedRow[]> {
   const where: string[] = [];
   const params: unknown[] = [];
   const add = (sql: string, value: unknown) => {

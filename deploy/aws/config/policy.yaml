@@ -4,20 +4,20 @@ version: 1
 default: deny
 rules:
   - id: support-agent-reads-for-users
-    agents: ['${AGENT_SUPPORT_CLIENT_ID}']
+    agents: ["${AGENT_SUPPORT_CLIENT_ID}"]
     users: any
-    tools: ['tools__get_*', 'tools__search*', 'tools__read_*']
+    tools: ["tools__get_*", "tools__search*", "tools__read_*"]
     effect: allow
 
   - id: ops-agent-acts-for-users
-    agents: ['${AGENT_OPS_CLIENT_ID}']
+    agents: ["${AGENT_OPS_CLIENT_ID}"]
     users: any
-    tools: ['tools__*']
+    tools: ["tools__*"]
     effect: allow
 
   - id: no-writes-without-user
     agents: any
     users: none
-    tools: ['*__create_*', '*__update_*', '*__delete_*']
+    tools: ["*__create_*", "*__update_*", "*__delete_*"]
     effect: deny
-    reason: 'Write operations require a delegated human user'
+    reason: "Write operations require a delegated human user"

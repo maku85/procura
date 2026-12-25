@@ -23,7 +23,9 @@ export const QuotaSchema = z
           id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
           agents: z.union([z.literal('any'), z.array(z.string().min(1)).min(1)]),
           /** Same meaning as in policies; omitted = everyone. */
-          users: z.union([z.literal('any'), z.literal('none'), z.array(z.string().min(1)).min(1)]).optional(),
+          users: z
+            .union([z.literal('any'), z.literal('none'), z.array(z.string().min(1)).min(1)])
+            .optional(),
           tools: z.array(z.string().min(1)).min(1),
           limit: z.number().int().positive(),
           window: z.string().regex(WINDOW, 'like 30s, 1m, 1h, 1d'),
@@ -48,7 +50,14 @@ export interface QuotaAlert {
 /** `usage`: highest count/limit ratio across matching rules (for metrics); null when no rule matched. */
 export type QuotaResult =
   | { allowed: true; remaining: number | null; usage: number | null; alerts: QuotaAlert[] }
-  | { allowed: false; remaining: 0; usage: number; reason: string; ruleId: string; alerts: QuotaAlert[] };
+  | {
+      allowed: false;
+      remaining: 0;
+      usage: number;
+      reason: string;
+      ruleId: string;
+      alerts: QuotaAlert[];
+    };
 
 /**
  * Fixed-window counters per (rule, agent, user, tool). Every matching rule applies; the tightest one decides.
@@ -61,7 +70,11 @@ export class Quotas {
 
   constructor(config: QuotaConfig, store: QuotaStore, now: () => number = Date.now) {
     this.#rules = config.rules.map((r) => {
-      const [, n, unit] = WINDOW.exec(r.window) as unknown as [string, string, keyof typeof UNIT_SECONDS];
+      const [, n, unit] = WINDOW.exec(r.window) as unknown as [
+        string,
+        string,
+        keyof typeof UNIT_SECONDS,
+      ];
       return {
         ...r,
         toolPatterns: r.tools.map(globToRegExp),
@@ -85,9 +98,14 @@ export class Quotas {
     for (const r of matching) {
       const windowStart = Math.floor(now / r.windowMs) * r.windowMs;
       const resetsAt = new Date(windowStart + r.windowMs).toISOString();
-      const key = ['procura:quota', r.id, identity.agentId, identity.userId ?? '-', tool, windowStart].join(
-        ':',
-      );
+      const key = [
+        'procura:quota',
+        r.id,
+        identity.agentId,
+        identity.userId ?? '-',
+        tool,
+        windowStart,
+      ].join(':');
       const ttl = Math.ceil(r.windowMs / 1000) + 1;
       // shortcut: increments every matching rule even when another one denies; use a Lua check-then-incr if that matters.
       const count = await this.#store.increment(key, ttl);
@@ -105,7 +123,14 @@ export class Quotas {
           count >= Math.ceil((r.limit * threshold) / 100) &&
           (await this.#store.setOnce(`${key}:alert:${threshold}`, ttl))
         )
-          alerts.push({ ruleId: r.id, threshold, count, limit: r.limit, window: r.window, resetsAt });
+          alerts.push({
+            ruleId: r.id,
+            threshold,
+            count,
+            limit: r.limit,
+            window: r.window,
+            resetsAt,
+          });
       }
     }
     return exceeded

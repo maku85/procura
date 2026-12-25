@@ -4,8 +4,13 @@ import { loadConfig } from './config.ts';
 import { RedisQuotaStore } from './quota-redis.ts';
 import { startTelemetry } from './telemetry.ts';
 
-const { PROCURA_DATABASE_URL, PROCURA_AUDIT_HASH_KEY, PROCURA_REDIS_URL, PROCURA_REDIS_PASSWORD, PGHOST } =
-  process.env;
+const {
+  PROCURA_DATABASE_URL,
+  PROCURA_AUDIT_HASH_KEY,
+  PROCURA_REDIS_URL,
+  PROCURA_REDIS_PASSWORD,
+  PGHOST,
+} = process.env;
 // The audit DB: a URL, or the standard PG* variables (how ECS injects Secrets Manager values).
 if (!(PROCURA_DATABASE_URL || PGHOST) || !PROCURA_AUDIT_HASH_KEY)
   throw new Error('set PROCURA_DATABASE_URL (or PGHOST and friends) and PROCURA_AUDIT_HASH_KEY');

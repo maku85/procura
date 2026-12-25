@@ -1,7 +1,8 @@
 // Runs against the Compose stack: gateway → OTel Collector → Jaeger (traces) and Prometheus (metrics).
+
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { delegatedToken } from '../../packages/demo-agent/src/keycloak.ts';
 
 async function poll<T>(fn: () => Promise<T | undefined>, timeoutMs = 30_000): Promise<T> {
@@ -68,7 +69,10 @@ describe('observability pipeline', () => {
     }, 45_000);
     const names = new Set(series.map((s) => s.__name__));
     expect([...names]).toEqual(
-      expect.arrayContaining(['procura_tool_calls_total', 'procura_upstream_duration_milliseconds_bucket']),
+      expect.arrayContaining([
+        'procura_tool_calls_total',
+        'procura_upstream_duration_milliseconds_bucket',
+      ]),
     );
     expect(series.find((s) => s.__name__ === 'procura_tool_calls_total')).toMatchObject({
       agent: expect.any(String) as unknown,

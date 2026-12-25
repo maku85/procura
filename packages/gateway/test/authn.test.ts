@@ -1,7 +1,7 @@
 import { generateKeyPair, SignJWT, UnsecuredJWT } from 'jose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AuthError, bearerToken, createVerifier, identityFromClaims } from '../src/authn.ts';
-import { startFakeIdp, type FakeIdp } from './fake-idp.ts';
+import { type FakeIdp, startFakeIdp } from './fake-idp.ts';
 
 describe('identityFromClaims', () => {
   it('agent alone (client credentials: Keycloak sets client_id)', () => {
@@ -71,7 +71,9 @@ describe('createVerifier', () => {
   });
 
   it('rejects an expired token', async () => {
-    await expect(verify(await idp.sign(agent, { expiresIn: '-1m' }))).rejects.toThrow('ERR_JWT_EXPIRED');
+    await expect(verify(await idp.sign(agent, { expiresIn: '-1m' }))).rejects.toThrow(
+      'ERR_JWT_EXPIRED',
+    );
   });
 
   it('rejects a token from another issuer', async () => {
@@ -152,7 +154,13 @@ describe('cognito claim profile', () => {
   it('user token issued to an app client: agent = client_id, user = sub, name = username', () => {
     expect(
       identityFromClaims(
-        { sub: 'alice-uuid', client_id: 'appclient', username: 'alice', token_use: 'access', scope },
+        {
+          sub: 'alice-uuid',
+          client_id: 'appclient',
+          username: 'alice',
+          token_use: 'access',
+          scope,
+        },
         'cognito',
       ),
     ).toMatchObject({
@@ -163,7 +171,10 @@ describe('cognito claim profile', () => {
   });
   it('delegated token (act from token exchange) names the actor', () => {
     expect(
-      identityFromClaims({ sub: 'alice-uuid', username: 'alice', act: { sub: 'agentclient1' } }, 'cognito'),
+      identityFromClaims(
+        { sub: 'alice-uuid', username: 'alice', act: { sub: 'agentclient1' } },
+        'cognito',
+      ),
     ).toMatchObject({
       agentId: 'agentclient1',
       userId: 'alice-uuid',
@@ -220,7 +231,10 @@ describe('cognito claim profile', () => {
       expect((await verify(t)).userId).toBe('alice-uuid');
     });
     it.each([
-      ['an ID token', { sub: 'c1', client_id: 'c1', token_use: 'id', scope: 'procura-gateway/tools' }],
+      [
+        'an ID token',
+        { sub: 'c1', client_id: 'c1', token_use: 'id', scope: 'procura-gateway/tools' },
+      ],
       [
         'a token for another resource server',
         { sub: 'c1', client_id: 'c1', token_use: 'access', scope: 'billing/read' },
@@ -229,7 +243,10 @@ describe('cognito claim profile', () => {
         'a scope that only starts like ours',
         { sub: 'c1', client_id: 'c1', token_use: 'access', scope: 'procura-gateway-evil/tools' },
       ],
-      ['another aud and no scope', { sub: 'c1', client_id: 'c1', token_use: 'access', aud: 'other' }],
+      [
+        'another aud and no scope',
+        { sub: 'c1', client_id: 'c1', token_use: 'access', aud: 'other' },
+      ],
     ])('rejects %s', async (_label, claims) => {
       await expect(verify(await sign(claims))).rejects.toThrow(AuthError);
     });

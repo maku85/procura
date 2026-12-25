@@ -1,13 +1,13 @@
 import {
+  type Attributes,
   context,
   isSpanContextValid,
   metrics,
   propagation,
+  type Span,
   SpanKind,
   SpanStatusCode,
   trace,
-  type Attributes,
-  type Span,
 } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
@@ -75,7 +75,11 @@ const tracer = () => trace.getTracer('procura-gateway');
  * Runs `fn` in a child span of the active one. On error the span records only the error type: messages can
  * carry payload data, and span attributes must never contain unredacted content.
  */
-export function inSpan<T>(name: string, attributes: Attributes, fn: (span: Span) => Promise<T>): Promise<T> {
+export function inSpan<T>(
+  name: string,
+  attributes: Attributes,
+  fn: (span: Span) => Promise<T>,
+): Promise<T> {
   return tracer().startActiveSpan(name, { attributes }, async (span) => {
     try {
       return await fn(span);
@@ -126,7 +130,9 @@ export function createMetrics() {
     toolCalls: meter.createCounter('procura.tool_calls', {
       description: 'tools/call handled, by decision and outcome',
     }),
-    denials: meter.createCounter('procura.denials', { description: 'denied tool calls, by kind of denial' }),
+    denials: meter.createCounter('procura.denials', {
+      description: 'denied tool calls, by kind of denial',
+    }),
     upstreamDuration: meter.createHistogram('procura.upstream.duration', {
       description: 'upstream tools/call latency',
       unit: 'ms',
@@ -135,7 +141,9 @@ export function createMetrics() {
       description: 'quota usage ratio (count/limit, tightest rule) per call',
       advice: { explicitBucketBoundaries: [0.25, 0.5, 0.8, 1, 1.5] },
     }),
-    quotaAlerts: meter.createCounter('procura.quota.alerts', { description: 'quota alerts by threshold' }),
+    quotaAlerts: meter.createCounter('procura.quota.alerts', {
+      description: 'quota alerts by threshold',
+    }),
   };
 }
 export type GatewayMetrics = ReturnType<typeof createMetrics>;

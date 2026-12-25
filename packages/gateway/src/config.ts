@@ -55,7 +55,10 @@ export const ConfigSchema = z.object({
   upstreams: z
     .array(z.object({ name: UpstreamName, url: z.url() }))
     .min(1)
-    .refine((u) => new Set(u.map((x) => x.name)).size === u.length, 'upstream names must be unique'),
+    .refine(
+      (u) => new Set(u.map((x) => x.name)).size === u.length,
+      'upstream names must be unique',
+    ),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

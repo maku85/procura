@@ -1,7 +1,8 @@
 // Runs against the Compose stack: real Redis counters, real gateway.
+
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { delegatedToken } from '../../packages/demo-agent/src/keycloak.ts';
 import { RedisQuotaStore } from '../../packages/gateway/src/quota-redis.ts';
 
@@ -48,7 +49,10 @@ describe('scenario 4: quota through the gateway', () => {
     let calls = 0;
     // Earlier tests may have used part of this minute's quota; a window rollover just needs a few more calls.
     while (!denied && calls < 12) {
-      const r = (await client.callTool({ name: 'customers__search', arguments: { query: 'a' } })) as {
+      const r = (await client.callTool({
+        name: 'customers__search',
+        arguments: { query: 'a' },
+      })) as {
         isError?: boolean;
         content: { text: string }[];
       };
@@ -58,13 +62,17 @@ describe('scenario 4: quota through the gateway', () => {
       // Used up entirely (the demo test does that), so this window's alerts are already gone: wait for the reset.
       const resetsAt = /resets at (\S+)$/.exec(denied)?.[1];
       if (calls === 1 && resetsAt) {
-        await new Promise((res) => setTimeout(res, Math.max(0, Date.parse(resetsAt) - Date.now()) + 200));
+        await new Promise((res) =>
+          setTimeout(res, Math.max(0, Date.parse(resetsAt) - Date.now()) + 200),
+        );
         denied = '';
         calls = 0;
       }
     }
     await client.close();
-    expect(denied).toMatch(/^Denied: Quota exceeded: 5 calls per 1m \(quota support-search\); resets at /);
+    expect(denied).toMatch(
+      /^Denied: Quota exceeded: 5 calls per 1m \(quota support-search\); resets at /,
+    );
 
     const db = new pg.Client({
       connectionString: 'postgres://procura_auditor:auditor-db-demo@localhost:5432/procura',
@@ -75,6 +83,8 @@ describe('scenario 4: quota through the gateway', () => {
       [since],
     );
     await db.end();
-    expect(rows.map((r) => r.reason.split(' ')[0])).toEqual(expect.arrayContaining(['80%', '100%']));
+    expect(rows.map((r) => r.reason.split(' ')[0])).toEqual(
+      expect.arrayContaining(['80%', '100%']),
+    );
   }, 90_000); // may wait up to a minute for the quota window to reset
 });

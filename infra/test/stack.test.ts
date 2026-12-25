@@ -75,7 +75,10 @@ describe('ProcuraStack resources', () => {
       ReadonlyRootFilesystem: true,
       DependsOn: [{ ContainerName: 'migrate', Condition: 'SUCCESS' }],
     });
-    expect(byName.migrate).toMatchObject({ Essential: false, Command: ['node', 'src/cli.ts', 'migrate'] });
+    expect(byName.migrate).toMatchObject({
+      Essential: false,
+      Command: ['node', 'src/cli.ts', 'migrate'],
+    });
     expect(byName.adot).toMatchObject({
       Essential: false,
       Image: expect.stringMatching(/aws-otel-collector:v0\./) as unknown,
@@ -146,7 +149,9 @@ describe('ProcuraStack resources', () => {
     const typed = Object.values(policies) as {
       Properties: { PolicyDocument: { Statement: { Action: string | string[] }[] } };
     }[];
-    const actions = typed.flatMap((p) => p.Properties.PolicyDocument.Statement.flatMap((s) => s.Action));
+    const actions = typed.flatMap((p) =>
+      p.Properties.PolicyDocument.Statement.flatMap((s) => s.Action),
+    );
     expect(actions.every((a) => a.startsWith('xray:') || a.startsWith('logs:'))).toBe(true);
     expect(actions).not.toContain('*');
   });

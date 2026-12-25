@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Identity } from '../src/authn.ts';
-import { MemoryQuotaStore, QuotaSchema, Quotas, type QuotaStore } from '../src/quota.ts';
+import { MemoryQuotaStore, QuotaSchema, type QuotaStore, Quotas } from '../src/quota.ts';
 
 const id = (agentId: string, userName: string | null = null): Identity => ({
   agentId,
@@ -35,7 +35,14 @@ describe('Quotas', () => {
     for (let i = 0; i < 6; i++) results.push(await quotas.consume(alice, 'customers__search'));
     expect(results.map((r) => r.allowed)).toEqual([true, true, true, true, true, false]);
     expect(results.map((r) => r.remaining)).toEqual([4, 3, 2, 1, 0, 0]);
-    expect(results.map((r) => r.alerts.map((a) => a.threshold))).toEqual([[], [], [], [80], [100], []]);
+    expect(results.map((r) => r.alerts.map((a) => a.threshold))).toEqual([
+      [],
+      [],
+      [],
+      [80],
+      [100],
+      [],
+    ]);
     expect(results[5]).toMatchObject({
       ruleId: 'search',
       reason: 'Quota exceeded: 5 calls per 1m (quota search); resets at 2026-11-27T10:01:00.000Z',
@@ -52,16 +59,18 @@ describe('Quotas', () => {
 
   it('a limit of 1 raises both alerts on the first call', async () => {
     const { quotas } = setup([{ ...search, limit: 1 }]);
-    expect((await quotas.consume(alice, 'customers__search')).alerts.map((a) => a.threshold)).toEqual([
-      80, 100,
-    ]);
+    expect(
+      (await quotas.consume(alice, 'customers__search')).alerts.map((a) => a.threshold),
+    ).toEqual([80, 100]);
     expect((await quotas.consume(alice, 'customers__search')).allowed).toBe(false);
   });
 
   it('counts each (agent, user, tool) separately', async () => {
     const { quotas } = setup([{ ...search, limit: 1, tools: ['customers__*'] }]);
     expect((await quotas.consume(alice, 'customers__search')).allowed).toBe(true);
-    expect((await quotas.consume(id('agent-support', 'bob'), 'customers__search')).allowed).toBe(true);
+    expect((await quotas.consume(id('agent-support', 'bob'), 'customers__search')).allowed).toBe(
+      true,
+    );
     expect((await quotas.consume(alice, 'customers__get_customer')).allowed).toBe(true);
     expect((await quotas.consume(alice, 'customers__search')).allowed).toBe(false);
   });

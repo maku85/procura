@@ -1,4 +1,8 @@
-import { Client, StreamableHTTPClientTransport, type AuthProvider } from '@modelcontextprotocol/client';
+import {
+  type AuthProvider,
+  Client,
+  StreamableHTTPClientTransport,
+} from '@modelcontextprotocol/client';
 import { ProtocolError, ProtocolErrorCode, type Tool } from '@modelcontextprotocol/server';
 import type { FastifyBaseLogger } from 'fastify';
 import type { UpstreamConfig } from './config.ts';
@@ -67,7 +71,11 @@ export class Upstreams {
   }
 
   /** `meta` goes to the upstream as request `_meta` (e.g. W3C trace context per the 2026-07-28 spec). */
-  async callTool(name: string, args: Record<string, unknown> | undefined, meta: Record<string, string> = {}) {
+  async callTool(
+    name: string,
+    args: Record<string, unknown> | undefined,
+    meta: Record<string, string> = {},
+  ) {
     const parsed = splitToolName(name);
     const upstream = parsed && this.#configs.find((u) => u.name === parsed.upstream);
     if (!parsed || !upstream)
@@ -82,7 +90,10 @@ export class Upstreams {
         { upstream: upstream.name, tool: parsed.tool, err: errorMessage(err) },
         'upstream call failed',
       );
-      throw new ProtocolError(ProtocolErrorCode.InternalError, `Upstream ${upstream.name} unavailable`);
+      throw new ProtocolError(
+        ProtocolErrorCode.InternalError,
+        `Upstream ${upstream.name} unavailable`,
+      );
     }
   }
 }

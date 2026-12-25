@@ -12,7 +12,8 @@ const id = (agentId: string, userName: string | null = null): Identity => ({
   tokenId: null,
   expiresAt: 0,
 });
-const policy = (rules: string) => new YamlPolicyEngine(`version: 1\ndefault: deny\nrules:\n${rules}`);
+const policy = (rules: string) =>
+  new YamlPolicyEngine(`version: 1\ndefault: deny\nrules:\n${rules}`);
 
 describe('policy validation (fails closed at load time)', () => {
   it.each([
@@ -31,9 +32,15 @@ describe('policy validation (fails closed at load time)', () => {
     ['duplicate rule ids', base + base],
     ['invalid regex', `${base}    args: { a: { matches: '([' } }\n`],
     ['two operators in one condition', `${base}    args: { a: { equals: 1, in: [1] } }\n`],
-    ['empty tools', `  - id: r1\n    agents: any\n    users: any\n    tools: []\n    effect: allow\n`],
+    [
+      'empty tools',
+      `  - id: r1\n    agents: any\n    users: any\n    tools: []\n    effect: allow\n`,
+    ],
     ['missing users', `  - id: r1\n    agents: any\n    tools: ['*']\n    effect: allow\n`],
-    ['bad effect', `  - id: r1\n    agents: any\n    users: any\n    tools: ['*']\n    effect: maybe\n`],
+    [
+      'bad effect',
+      `  - id: r1\n    agents: any\n    users: any\n    tools: ['*']\n    effect: maybe\n`,
+    ],
   ])('rejects %s', (_label, rules) => {
     expect(() => policy(rules)).toThrow();
   });
@@ -64,14 +71,16 @@ describe('evaluation', () => {
     const allow = `  - id: allow-all\n    agents: any\n    users: none\n    tools: ['*']\n    effect: allow\n`;
     const deny = `  - id: no-delete\n    agents: any\n    users: none\n    tools: ['*__delete_*']\n    effect: deny\n`;
     for (const p of [policy(allow + deny), policy(deny + allow)]) {
-      expect(await p.evaluate({ identity: id('a'), tool: 'notes__delete_note', args: {} })).toMatchObject({
+      expect(
+        await p.evaluate({ identity: id('a'), tool: 'notes__delete_note', args: {} }),
+      ).toMatchObject({
         effect: 'deny',
         ruleId: 'no-delete',
         reason: 'denied by rule no-delete',
       });
-      expect((await p.evaluate({ identity: id('a'), tool: 'notes__read_note', args: {} })).effect).toBe(
-        'allow',
-      );
+      expect(
+        (await p.evaluate({ identity: id('a'), tool: 'notes__read_note', args: {} })).effect,
+      ).toBe('allow');
     }
   });
 
@@ -92,17 +101,19 @@ describe('evaluation', () => {
     const p = policy(
       `  - id: r\n    agents: [agent-support]\n    users: none\n    tools: ['*']\n    effect: allow\n`,
     );
-    expect((await p.evaluate({ identity: id('agent-support'), tool: 'x__y', args: {} })).effect).toBe(
-      'allow',
-    );
-    expect((await p.evaluate({ identity: id('agent-support-2'), tool: 'x__y', args: {} })).effect).toBe(
-      'deny',
-    );
+    expect(
+      (await p.evaluate({ identity: id('agent-support'), tool: 'x__y', args: {} })).effect,
+    ).toBe('allow');
+    expect(
+      (await p.evaluate({ identity: id('agent-support-2'), tool: 'x__y', args: {} })).effect,
+    ).toBe('deny');
   });
 
   it('users: any requires a user, none forbids one, a list matches usernames', async () => {
     const p = (users: string) =>
-      policy(`  - id: r\n    agents: any\n    users: ${users}\n    tools: ['*']\n    effect: allow\n`);
+      policy(
+        `  - id: r\n    agents: any\n    users: ${users}\n    tools: ['*']\n    effect: allow\n`,
+      );
     const effect = async (users: string, identity: Identity) =>
       (await p(users).evaluate({ identity, tool: 'x__y', args: {} })).effect;
     expect(await effect('any', id('a', 'alice'))).toBe('allow');
@@ -137,15 +148,19 @@ describe('evaluation', () => {
     const allow = policy(
       `  - id: r\n    agents: any\n    users: none\n    tools: ['*']\n    args: { q: { matches: '^a+$' } }\n    effect: allow\n`,
     );
-    expect((await allow.evaluate({ identity: id('a'), tool: 'x__y', args: { q: long } })).effect).toBe(
-      'deny',
-    );
+    expect(
+      (await allow.evaluate({ identity: id('a'), tool: 'x__y', args: { q: long } })).effect,
+    ).toBe('deny');
     const deny = policy(
       `  - id: all\n    agents: any\n    users: none\n    tools: ['*']\n    effect: allow\n` +
         `  - id: r\n    agents: any\n    users: none\n    tools: ['*']\n    args: { q: { matches: '^b' } }\n    effect: deny\n`,
     );
-    expect((await deny.evaluate({ identity: id('a'), tool: 'x__y', args: { q: long } })).ruleId).toBe('r');
-    expect((await deny.evaluate({ identity: id('a'), tool: 'x__y', args: { q: 'a' } })).ruleId).toBe('all');
+    expect(
+      (await deny.evaluate({ identity: id('a'), tool: 'x__y', args: { q: long } })).ruleId,
+    ).toBe('r');
+    expect(
+      (await deny.evaluate({ identity: id('a'), tool: 'x__y', args: { q: 'a' } })).ruleId,
+    ).toBe('all');
   });
 
   it('listing mode: conditional allows show the tool, conditional denies do not hide it', async () => {
@@ -158,7 +173,9 @@ describe('evaluation', () => {
     expect((await p.evaluate({ identity: id('a'), tool: 'n__read' })).effect).toBe('allow');
     // ...but a real call is still checked against the conditions.
     expect((await p.evaluate({ identity: id('a'), tool: 'c__get', args: {} })).effect).toBe('deny');
-    expect((await p.evaluate({ identity: id('a'), tool: 'n__read', args: { id: 'x' } })).effect).toBe('deny');
+    expect(
+      (await p.evaluate({ identity: id('a'), tool: 'n__read', args: { id: 'x' } })).effect,
+    ).toBe('deny');
   });
 });
 
@@ -168,7 +185,9 @@ describe('shipped demo policy', () => {
   );
 
   it.each(DEMO_CASES)('$label', async ({ identity, tool, args, effect, ruleId, reason }) => {
-    const d = await demo.evaluate(args === undefined ? { identity, tool } : { identity, tool, args });
+    const d = await demo.evaluate(
+      args === undefined ? { identity, tool } : { identity, tool, args },
+    );
     expect(d).toMatchObject({ effect, ruleId, ...(reason && { reason }) });
   });
 });

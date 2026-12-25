@@ -1,10 +1,10 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyBaseLogger } from 'fastify';
-import { PolicyStore } from '../src/policy-store.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Identity } from '../src/authn.ts';
+import { PolicyStore } from '../src/policy-store.ts';
 
 const identity: Identity = {
   agentId: 'a',
@@ -54,7 +54,11 @@ describe('PolicyStore', () => {
       expect(onChange).toHaveBeenCalledTimes(3);
     });
     expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ version: v2, previousVersion: v2, error: expect.any(String) as unknown }),
+      expect.objectContaining({
+        version: v2,
+        previousVersion: v2,
+        error: expect.any(String) as unknown,
+      }),
     );
   });
 
@@ -68,7 +72,9 @@ describe('PolicyStore', () => {
     await vi.waitFor(() => {
       expect(store?.engine.version).not.toBe(before);
     });
-    expect((await store.engine.evaluate({ identity, tool: 'b__x', args: {} })).effect).toBe('allow');
+    expect((await store.engine.evaluate({ identity, tool: 'b__x', args: {} })).effect).toBe(
+      'allow',
+    );
     expect(l.info).toHaveBeenCalledWith(
       expect.objectContaining({ previousVersion: before }),
       'policy reloaded',
@@ -86,6 +92,8 @@ describe('PolicyStore', () => {
       expect(l.error).toHaveBeenCalled();
     });
     expect(store.engine.version).toBe(before);
-    expect((await store.engine.evaluate({ identity, tool: 'a__x', args: {} })).effect).toBe('allow');
+    expect((await store.engine.evaluate({ identity, tool: 'a__x', args: {} })).effect).toBe(
+      'allow',
+    );
   });
 });

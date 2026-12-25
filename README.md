@@ -310,6 +310,35 @@ passthrough, over-privileged agents, secrets leaking into logs, audit log tamper
 each, the mitigation in procura, the test that proves it, and the known gaps. Every component that gates a call
 **fails closed** ([ADR 0005](docs/adr/0005-fail-closed.md)).
 
+## Why not agentgateway or Pomerium?
+
+**For production, use one of them** (or a commercial gateway). procura is a lab project with a single
+maintainer; they have teams, releases and a security process, and they already cover much of what procura
+does. From their documentation, December 2026:
+
+- [**agentgateway**](https://agentgateway.dev) (a Linux Foundation project, written in Rust) proxies MCP, A2A,
+  LLM and HTTP traffic. It validates OAuth tokens as an MCP resource server, authorizes individual MCP tools
+  with CEL rules, rate-limits per client and per tool, masks tool calls with guardrails, exchanges credentials
+  for backends (RFC 8693), and exports OpenTelemetry metrics, traces and logs.
+- [**Pomerium**](https://www.pomerium.com/docs/capabilities/mcp) is an identity-aware proxy. It runs OAuth 2.1
+  for MCP clients, blocks individual tools in its policy language, and holds each user's upstream OAuth
+  tokens (GitHub, Notion…) so the MCP server acts as that user.
+
+procura is a study of two things neither of them puts at the center:
+
+- **The agent and the user are two identities in the same call.** The agent authenticates as itself and
+  exchanges its token for one that names the user it acts for. Policy decides on the pair, and every record
+  keeps both. In Pomerium the agent receives the user's own token, so the agent and the user look the same
+  to policy and to the logs. In agentgateway, token exchange is documented for credentials towards backends.
+- **The audit log is evidence, not logging.** Hash-chained rows that the gateway can only insert, with the
+  rule and the policy version that decided, inputs and outputs redacted before they are stored, and an intent
+  row written before the call is forwarded: if that write fails, the call does not happen. Both projects log
+  tool calls (agentgateway can also store its logs in a database), but neither documents a tamper-evident
+  audit trail, and Pomerium logs tool parameters as they are.
+
+These are the parts to read in procura: the [ADRs](docs/adr/), the [threat model](docs/threat-model.md) and
+the audit code in `packages/gateway/src/audit/`. The limits are listed below.
+
 ## Limitations
 
 Honest list, roughly by importance:

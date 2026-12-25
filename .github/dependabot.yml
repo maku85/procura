@@ -16,6 +16,8 @@ updates:
     groups:
       vitest:
         patterns: ["vitest", "@vitest/*"] # must stay on the same version
+      opentelemetry:
+        patterns: ["@opentelemetry/*"] # pinned SDK packages: mixed versions install duplicate copies of core
       dev-minor-patch:
         dependency-type: development
         update-types: [minor, patch]

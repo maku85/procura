@@ -1,25 +1,26 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Server as HttpServer } from 'node:http';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AddressInfo } from 'node:net';
 import { Writable } from 'node:stream';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { Client as LegacyClient } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport as LegacyTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { ProtocolError, Server } from '@modelcontextprotocol/server';
 import { createCustomersServer } from '@procura/demo-servers/customers';
 import { createNotesServer } from '@procura/demo-servers/notes';
 import { serve } from '@procura/demo-servers/serve';
-import { ProtocolError, Server } from '@modelcontextprotocol/server';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.ts';
 import { ConfigSchema } from '../src/config.ts';
-import { startFakeIdp, type FakeIdp } from './fake-idp.ts';
-import { MemoryAuditSink } from './memory-audit.ts';
 import { MemoryQuotaStore } from '../src/quota.ts';
-import { createServer } from 'node:http';
+import { type FakeIdp, startFakeIdp } from './fake-idp.ts';
+import { MemoryAuditSink } from './memory-audit.ts';
 
-const url = (server: HttpServer) => `http://localhost:${(server.address() as AddressInfo).port}/mcp`;
+const url = (server: HttpServer) =>
+  `http://localhost:${(server.address() as AddressInfo).port}/mcp`;
 
 let idp: FakeIdp;
 let notes: HttpServer;
@@ -68,13 +69,14 @@ beforeAll(async () => {
   // An upstream whose errors carry PII, to check they are redacted on the way back.
   faulty = await serve(
     () => {
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
       const server = new Server({ name: 'faulty', version: '0' }, { capabilities: { tools: {} } });
       server.setRequestHandler('tools/list', () => ({
         tools: [{ name: 'boom', inputSchema: { type: 'object' as const } }],
       }));
       server.setRequestHandler('tools/call', () => {
-        throw new ProtocolError(-32602, 'no account for ada@example.com', { iban: 'GB82WEST12345698765432' });
+        throw new ProtocolError(-32602, 'no account for ada@example.com', {
+          iban: 'GB82WEST12345698765432',
+        });
       });
       return server;
     },
@@ -132,12 +134,30 @@ beforeAll(async () => {
       cb();
     },
   });
-  app = buildApp(config, { audit, inputHashKey: 'test-key', quotaStore, logger: { level: 'info', stream } });
+  app = buildApp(config, {
+    audit,
+    inputHashKey: 'test-key',
+    quotaStore,
+    logger: { level: 'info', stream },
+  });
   await app.listen({ host: '127.0.0.1', port: 0 });
   gatewayUrl = `http://localhost:${(app.server.address() as AddressInfo).port}/mcp`;
-  agentToken = await idp.sign({ sub: 'sa-ops', azp: 'agent-ops', client_id: 'agent-ops', jti: 'tok-1' });
-  delegatedToken = await idp.sign({ sub: 'alice-uuid', azp: 'agent-support', preferred_username: 'alice' });
-  adminToken = await idp.sign({ sub: 'alice-uuid', azp: 'agent-admin', preferred_username: 'alice' });
+  agentToken = await idp.sign({
+    sub: 'sa-ops',
+    azp: 'agent-ops',
+    client_id: 'agent-ops',
+    jti: 'tok-1',
+  });
+  delegatedToken = await idp.sign({
+    sub: 'alice-uuid',
+    azp: 'agent-support',
+    preferred_username: 'alice',
+  });
+  adminToken = await idp.sign({
+    sub: 'alice-uuid',
+    azp: 'agent-admin',
+    preferred_username: 'alice',
+  });
 });
 
 afterAll(async () => {
@@ -149,7 +169,8 @@ afterAll(async () => {
   idp.close();
 });
 
-const firstText = (result: unknown) => (result as { content?: { text: string }[] }).content?.[0]?.text ?? '';
+const firstText = (result: unknown) =>
+  (result as { content?: { text: string }[] }).content?.[0]?.text ?? '';
 
 describe('authentication', () => {
   const metadataUrl = 'http://localhost:3000/.well-known/oauth-protected-resource/mcp';
@@ -244,7 +265,10 @@ describe('proxying (agent allowed everything)', () => {
   it('forwards calls with the gateway own credentials (upstreams only accept their own audience)', async () => {
     const note = await client.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } });
     expect(firstText(note)).toContain('Welcome');
-    const customer = await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c2' } });
+    const customer = await client.callTool({
+      name: 'customers__get_customer',
+      arguments: { id: 'c2' },
+    });
     expect(firstText(customer)).toContain('Luca Bianchi');
   });
 
@@ -270,7 +294,9 @@ describe('proxying (agent allowed everything)', () => {
   it.each(['unknown__tool', 'read_note', 'notes__'])(
     'rejects unknown tool %j with invalid params',
     async (name) => {
-      await expect(client.callTool({ name, arguments: {} })).rejects.toMatchObject({ code: -32602 });
+      await expect(client.callTool({ name, arguments: {} })).rejects.toMatchObject({
+        code: -32602,
+      });
     },
   );
 
@@ -311,15 +337,18 @@ describe('authorization (shipped demo policy)', () => {
       'Denied by policy (rule no-writes-without-user): Write operations require a delegated human user',
     );
     // n1 still exists: the delete never reached notes.
-    expect(firstText(await client.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } }))).toContain(
-      'Welcome',
-    );
+    expect(
+      firstText(await client.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } })),
+    ).toContain('Welcome');
     await client.close();
   });
 
   it('calling a tool hidden from tools/list is still denied (no security by obscurity)', async () => {
     const client = await connect(agentToken);
-    const denied = await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c1' } });
+    const denied = await client.callTool({
+      name: 'customers__get_customer',
+      arguments: { id: 'c1' },
+    });
     expect(firstText(denied)).toBe('Denied by policy: no rule allows this call (default deny)');
     await client.close();
   });
@@ -327,9 +356,14 @@ describe('authorization (shipped demo policy)', () => {
   it('argument conditions apply to calls', async () => {
     const client = await connect(delegatedToken);
     expect(
-      firstText(await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c1' } })),
+      firstText(
+        await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c1' } }),
+      ),
     ).toContain('Ada');
-    const held = await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c3' } });
+    const held = await client.callTool({
+      name: 'customers__get_customer',
+      arguments: { id: 'c3' },
+    });
     expect(firstText(held)).toContain('Customer c3 is under legal hold');
     await client.close();
   });
@@ -341,7 +375,10 @@ describe('authorization (shipped demo policy)', () => {
     expect(await names(token)).toEqual(['notes__read_note', 'customers__get_customer']);
     const ok = await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c1' } });
     expect(firstText(ok)).toContain('Ada');
-    const bare = await client.request({ method: 'tools/call', params: { name: 'customers__get_customer' } });
+    const bare = await client.request({
+      method: 'tools/call',
+      params: { name: 'customers__get_customer' },
+    });
     expect(bare).toMatchObject({ isError: true });
     expect(firstText(bare)).toContain('default deny');
     await client.close();
@@ -415,7 +452,11 @@ describe('audit trail', () => {
   it('records tool errors and upstream failures as error outcomes', async () => {
     const client = await connect(adminToken);
     await client.callTool({ name: 'notes__read_note', arguments: { id: 'nope' } });
-    expect(lastCall()).toMatchObject({ decision: 'allow', outcome: 'error', errorCode: 'tool_error' });
+    expect(lastCall()).toMatchObject({
+      decision: 'allow',
+      outcome: 'error',
+      errorCode: 'tool_error',
+    });
     await expect(client.callTool({ name: 'down__x', arguments: {} })).rejects.toThrow();
     expect(lastCall()).toMatchObject({
       tool: 'down__x',
@@ -443,7 +484,11 @@ describe('audit trail', () => {
     await client.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } });
     await client.close();
     const [intent, outcome] = audit.events.slice(before);
-    expect(intent).toMatchObject({ eventType: 'tool_call_intent', decision: 'allow', outcome: null });
+    expect(intent).toMatchObject({
+      eventType: 'tool_call_intent',
+      decision: 'allow',
+      outcome: null,
+    });
     expect(outcome).toMatchObject({ eventType: 'tool_call', outcome: 'success' });
     expect(intent?.requestId).toBe(outcome?.requestId);
     expect(intent?.inputHash).toBe(outcome?.inputHash);
@@ -466,7 +511,9 @@ describe('audit trail', () => {
     const { id } = JSON.parse((created.content as { text: string }[])[0]!.text) as { id: string };
     audit.failing = true;
     try {
-      await expect(client.callTool({ name: 'notes__delete_note', arguments: { id } })).rejects.toMatchObject({
+      await expect(
+        client.callTool({ name: 'notes__delete_note', arguments: { id } }),
+      ).rejects.toMatchObject({
         message: expect.stringContaining('Audit log unavailable') as unknown,
       });
     } finally {
@@ -481,7 +528,10 @@ describe('audit trail', () => {
 describe('redaction', () => {
   it('scenario 1: agent-support for alice reads a customer, PII redacted in the output and the audit copy', async () => {
     const client = await connect(delegatedToken);
-    const result = await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c1' } });
+    const result = await client.callTool({
+      name: 'customers__get_customer',
+      arguments: { id: 'c1' },
+    });
     await client.close();
     expect(JSON.parse(firstText(result))).toEqual({
       id: 'c1',
@@ -507,7 +557,9 @@ describe('redaction', () => {
     });
     await client.close();
     expect(result.isError).toBe(true);
-    expect(firstText(result)).toBe('Denied: Input contains aws_access_key: blocked by the redaction policy');
+    expect(firstText(result)).toBe(
+      'Denied: Input contains aws_access_key: blocked by the redaction policy',
+    );
     const e = audit.events.at(-1);
     expect(e).toMatchObject({
       agentId: 'agent-ops',
@@ -544,7 +596,10 @@ describe('redaction', () => {
   });
 
   it('redacts every log line, including messages and nested objects', () => {
-    app.log.warn({ detail: { contact: 'mia.verdi@example.net' } }, 'leaked AKIAIOSFODNN7EXAMPLE here');
+    app.log.warn(
+      { detail: { contact: 'mia.verdi@example.net' } },
+      'leaked AKIAIOSFODNN7EXAMPLE here',
+    );
     const line = rawLogs.findLast((l) => l.includes('leaked'));
     expect(line).toContain('[REDACTED:email]');
     expect(line).toContain('leaked [REDACTED:aws_access_key] here');
@@ -559,20 +614,32 @@ describe('quotas', () => {
     );
     const texts: string[] = [];
     for (let i = 0; i < 6; i++)
-      texts.push(firstText(await client.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } })));
+      texts.push(
+        firstText(await client.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } })),
+      );
     await client.close();
     expect(texts.slice(0, 5).every((t) => t.includes('Welcome'))).toBe(true);
     expect(texts[5]).toMatch(/^Denied: Quota exceeded: 5 calls per 1h \(quota reads\); resets at /);
 
-    const alerts = audit.events.filter((e) => e.eventType === 'quota_alert' && e.userName === 'carol');
+    const alerts = audit.events.filter(
+      (e) => e.eventType === 'quota_alert' && e.userName === 'carol',
+    );
     expect(alerts.map((e) => e.reason?.slice(0, 32))).toEqual([
       '80% of quota reads used (4/5 per',
       '100% of quota reads used (5/5 pe',
     ]);
-    expect(alerts[1]).toMatchObject({ agentId: 'agent-quota', tool: 'notes__read_note', quotaRemaining: 0 });
+    expect(alerts[1]).toMatchObject({
+      agentId: 'agent-quota',
+      tool: 'notes__read_note',
+      quotaRemaining: 0,
+    });
     const calls = audit.events.filter((e) => e.eventType === 'tool_call' && e.userName === 'carol');
     expect(calls.map((e) => e.quotaRemaining)).toEqual([4, 3, 2, 1, 0, 0]);
-    expect(calls[5]).toMatchObject({ decision: 'deny', policyRuleId: 'quota:reads', outcome: null });
+    expect(calls[5]).toMatchObject({
+      decision: 'deny',
+      policyRuleId: 'quota:reads',
+      outcome: null,
+    });
     expect(logs).toContainEqual(
       expect.objectContaining({ msg: 'quota alert', threshold: 80, ruleId: 'reads' }),
     );
@@ -593,13 +660,19 @@ describe('quotas', () => {
       await idp.sign({ sub: 'erin-uuid', azp: 'agent-quota', preferred_username: 'erin' }),
     );
     for (let i = 0; i < 3; i++) {
-      const held = await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c3' } });
+      const held = await client.callTool({
+        name: 'customers__get_customer',
+        arguments: { id: 'c3' },
+      });
       expect(firstText(held)).toContain('legal hold');
     }
     const ok = await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c1' } });
     expect(firstText(ok)).toContain('Ada');
     expect(audit.events.at(-1)).toMatchObject({ decision: 'allow', quotaRemaining: 0 });
-    const over = await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c1' } });
+    const over = await client.callTool({
+      name: 'customers__get_customer',
+      arguments: { id: 'c1' },
+    });
     expect(firstText(over)).toContain('Quota exceeded');
     await client.close();
   });
@@ -678,9 +751,9 @@ describe('client compatibility', () => {
     );
     const { tools } = await legacy.listTools();
     expect(tools.map((t) => t.name)).toContain('customers__search');
-    expect(firstText(await legacy.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } }))).toContain(
-      'Welcome',
-    );
+    expect(
+      firstText(await legacy.callTool({ name: 'notes__read_note', arguments: { id: 'n1' } })),
+    ).toContain('Welcome');
     await legacy.close();
   });
 });
@@ -699,7 +772,11 @@ describe('transport hardening', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/mcp',
-      headers: { host: 'localhost', origin: 'https://evil.example', authorization: `Bearer ${agentToken}` },
+      headers: {
+        host: 'localhost',
+        origin: 'https://evil.example',
+        authorization: `Bearer ${agentToken}`,
+      },
       payload: {},
     });
     expect(res.statusCode).toBe(403);

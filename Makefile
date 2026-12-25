@@ -19,7 +19,7 @@ logs:
 test: ## unit tests, then integration tests against the running stack (needs `make up`)
 	pnpm test
 	pnpm test:integration
-check: ## lint, format check, typecheck, unit tests
+check: ## typecheck, lint (Biome: also checks formatting), unit tests
 	pnpm check
 token: ## print a gateway token: make token AGENT=agent-support [FOR=alice]
 	@node packages/demo-agent/src/token.ts $(AGENT) $(FOR)

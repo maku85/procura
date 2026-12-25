@@ -1,39 +1,38 @@
 import { randomUUID } from 'node:crypto';
-import Fastify, { type FastifyBaseLogger, type FastifyReply } from 'fastify';
-import { createRemoteJWKSet } from 'jose';
+import { hostHeaderValidation, originValidation } from '@modelcontextprotocol/fastify';
+import { toNodeHandler } from '@modelcontextprotocol/node';
 // The SDK tags low-level `Server` @deprecated "except for advanced use cases": a proxy forwarding tools it only
 // discovers at runtime is one (McpServer.registerTool needs every tool known up front).
-/* eslint-disable @typescript-eslint/no-deprecated */
 import {
+  type AuthInfo,
   createMcpHandler,
   getOAuthProtectedResourceMetadataUrl,
   ProtocolError,
   Server,
-  type AuthInfo,
 } from '@modelcontextprotocol/server';
-import { toNodeHandler } from '@modelcontextprotocol/node';
-import { hostHeaderValidation, originValidation } from '@modelcontextprotocol/fastify';
-import { inputHash, type AuditEvent } from './audit/chain.ts';
+import type { Span } from '@opentelemetry/api';
+import Fastify, { type FastifyBaseLogger, type FastifyReply } from 'fastify';
+import { createRemoteJWKSet } from 'jose';
+import { type AuditEvent, inputHash } from './audit/chain.ts';
 import type { AuditSink } from './audit/postgres.ts';
 import { AuthError, bearerToken, createVerifier, type Identity } from './authn.ts';
 import type { Config } from './config.ts';
-import type { PolicyEngine } from './policy.ts';
-import { PolicyStore } from './policy-store.ts';
+import type { Decision, PolicyEngine } from './policy.ts';
 import { OpaPolicyEngine } from './policy-opa.ts';
+import { PolicyStore } from './policy-store.ts';
+import { type QuotaAlert, type QuotaResult, type QuotaStore, Quotas } from './quota.ts';
 import { Redactor } from './redaction.ts';
-import { Quotas, type QuotaAlert, type QuotaStore } from './quota.ts';
-import { clientCredentialsProvider } from './upstream-auth.ts';
-import { splitToolName, Upstreams } from './upstreams.ts';
-import type { Span } from '@opentelemetry/api';
 import {
-  activeTraceId,
   ATTR,
+  activeTraceId,
   createMetrics,
+  type GatewayMetrics,
   inSpan,
   startRootSpan,
   traceMeta,
-  type GatewayMetrics,
 } from './telemetry.ts';
+import { clientCredentialsProvider } from './upstream-auth.ts';
+import { splitToolName, Upstreams } from './upstreams.ts';
 
 type Log = FastifyBaseLogger;
 
@@ -75,7 +74,10 @@ function auditOutput(value: unknown): unknown {
     : { truncated: true, length: json.length, preview: json.slice(0, OUTPUT_AUDIT_LIMIT) };
 }
 
-const errorResult = (text: string) => ({ isError: true, content: [{ type: 'text' as const, text }] });
+const errorResult = (text: string) => ({
+  isError: true,
+  content: [{ type: 'text' as const, text }],
+});
 
 const EMPTY_EVENT = {
   traceId: null,
@@ -202,11 +204,15 @@ export function createGatewayServer(
     // Secrets in the input stop the call before policy evaluation; the message names the kind, never the value.
     if (input.blocked.length > 0) {
       const reason = `Input contains ${input.blocked.join(', ')}: blocked by the redaction policy`;
-      await record({ decision: 'deny', policyRuleId: `redaction:${input.blocked.join(',')}`, reason });
+      await record({
+        decision: 'deny',
+        policyRuleId: `redaction:${input.blocked.join(',')}`,
+        reason,
+      });
       return errorResult(`Denied: ${reason}`);
     }
 
-    let decision;
+    let decision: Decision;
     try {
       decision = await inSpan('policy', {}, async (span) => {
         const d = await policy.evaluate({ identity, tool: name, args });
@@ -224,11 +230,20 @@ export function createGatewayServer(
         'policy evaluation failed',
       );
       const reason = 'Policy engine unavailable';
-      await record({ decision: 'error', reason, outcome: 'error', errorCode: 'policy_unavailable' });
+      await record({
+        decision: 'error',
+        reason,
+        outcome: 'error',
+        errorCode: 'policy_unavailable',
+      });
       return errorResult(`Denied: ${reason}`);
     }
     event.policyVersion = decision.version; // every later record (quota, upstream, output) carries it
-    const decided = { decision: decision.effect, policyRuleId: decision.ruleId, reason: decision.reason };
+    const decided = {
+      decision: decision.effect,
+      policyRuleId: decision.ruleId,
+      reason: decision.reason,
+    };
     if (decision.effect === 'deny') {
       await record(decided);
       // A tool result, not a protocol error: the model sees why and can tell the user instead of retrying.
@@ -237,7 +252,7 @@ export function createGatewayServer(
     }
 
     // Quotas count only calls the policy allowed. If the counter store is down, fail closed.
-    let quota;
+    let quota: QuotaResult;
     try {
       quota = await inSpan('quota', {}, async (span) => {
         const q = await quotas.consume(identity, name);
@@ -246,7 +261,10 @@ export function createGatewayServer(
         return q;
       });
     } catch (err) {
-      log.error({ err: err instanceof Error ? err.message : String(err) }, 'quota store unavailable');
+      log.error(
+        { err: err instanceof Error ? err.message : String(err) },
+        'quota store unavailable',
+      );
       const reason = 'Quota service unavailable';
       await record({
         decision: 'error',
@@ -258,10 +276,15 @@ export function createGatewayServer(
       return errorResult(`Denied: ${reason}`);
     }
     event.quotaRemaining = quota.remaining;
-    if (quota.usage !== null) metrics.quotaUsage.record(quota.usage, { agent: identity.agentId, tool: name });
+    if (quota.usage !== null)
+      metrics.quotaUsage.record(quota.usage, { agent: identity.agentId, tool: name });
     for (const alert of quota.alerts) onQuotaAlert(alert, identity, name);
     if (!quota.allowed) {
-      await record({ decision: 'deny', policyRuleId: `quota:${quota.ruleId}`, reason: quota.reason });
+      await record({
+        decision: 'deny',
+        policyRuleId: `quota:${quota.ruleId}`,
+        reason: quota.reason,
+      });
       return errorResult(`Denied: ${quota.reason}`);
     }
 
@@ -275,7 +298,7 @@ export function createGatewayServer(
       latencyMs: Math.round(performance.now() - started),
     });
 
-    let result;
+    let result: Awaited<ReturnType<Upstreams['callTool']>>;
     const upstreamStarted = performance.now();
     const upstreamLabel = upstream ?? 'unknown';
     try {
@@ -331,7 +354,6 @@ export function createGatewayServer(
   });
   return server;
 }
-/* eslint-enable @typescript-eslint/no-deprecated */
 
 export type LoggerOptions = false | { level?: string; stream?: { write(msg: string): void } };
 
@@ -367,7 +389,10 @@ export function buildApp(
       redact: ['req.headers.authorization', 'headers.authorization'],
       // Never log query strings: a client may (wrongly) put a token there, and we must not persist it.
       serializers: {
-        req: (req: { method: string; url: string }) => ({ method: req.method, path: req.url.split('?')[0] }),
+        req: (req: { method: string; url: string }) => ({
+          method: req.method,
+          path: req.url.split('?')[0],
+        }),
       },
       // Every log line goes through the redactor, whatever the caller passed (objects, messages, errors).
       hooks: {
@@ -419,7 +444,12 @@ export function buildApp(
   });
   const onQuotaAlert = (alert: QuotaAlert, identity: Identity, tool: string) => {
     const reason = `${alert.threshold}% of quota ${alert.ruleId} used (${alert.count}/${alert.limit} per ${alert.window}); resets at ${alert.resetsAt}`;
-    const who = { agentId: identity.agentId, userId: identity.userId, userName: identity.userName, tool };
+    const who = {
+      agentId: identity.agentId,
+      userId: identity.userId,
+      userName: identity.userName,
+      tool,
+    };
     app.log.warn({ ...who, ...alert }, 'quota alert');
     metrics.quotaAlerts.add(1, { rule: alert.ruleId, threshold: alert.threshold });
     const event: AuditEvent = {
@@ -447,7 +477,10 @@ export function buildApp(
         body: JSON.stringify({ type: 'procura.quota_alert', ...who, ...alert, reason }),
         signal: AbortSignal.timeout(2000),
       }).catch((err: unknown) => {
-        app.log.warn({ err: err instanceof Error ? err.message : String(err) }, 'quota alert webhook failed');
+        app.log.warn(
+          { err: err instanceof Error ? err.message : String(err) },
+          'quota alert webhook failed',
+        );
       });
   };
   const upstreams = new Upstreams(
@@ -495,7 +528,8 @@ export function buildApp(
     scope.addHook('onRequest', originValidation(config.allowedHosts));
     scope.all('/mcp', async (request, reply) => {
       const body = request.body as
-        { method?: unknown; params?: { _meta?: Record<string, unknown> } } | undefined;
+        | { method?: unknown; params?: { _meta?: Record<string, unknown> } }
+        | undefined;
       // Trace context from the MCP request `_meta` (2026-07-28 spec), falling back to W3C HTTP headers.
       const carrier = { ...request.headers, ...body?.params?._meta };
       const method = typeof body?.method === 'string' ? body.method : 'unknown';
@@ -516,7 +550,10 @@ export function buildApp(
           request.log.info({ reason: err.message }, 'authentication failed');
           return challenge(reply, 'invalid_token');
         }
-        root.setAttributes({ [ATTR.agentId]: identity.agentId, [ATTR.userId]: identity.userId ?? 'none' });
+        root.setAttributes({
+          [ATTR.agentId]: identity.agentId,
+          [ATTR.userId]: identity.userId ?? 'none',
+        });
         // The raw token stops here: handlers only ever see the derived identity.
         const auth: AuthInfo = {
           token: '[redacted]',

@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: these tests feed literal ${VAR} placeholders to expandEnv
 import { describe, expect, it } from 'vitest';
 import { ConfigSchema, expandEnv } from '../src/config.ts';
 import { splitToolName } from '../src/upstreams.ts';
@@ -17,7 +18,11 @@ describe('config', () => {
   const base = {
     publicUrl: 'http://localhost:3000',
     policy: { engine: 'yaml', file: '/tmp/policy.yaml' },
-    auth: { issuer: 'http://idp/realms/x', audience: 'procura-gateway', jwksUrl: 'http://idp/jwks' },
+    auth: {
+      issuer: 'http://idp/realms/x',
+      audience: 'procura-gateway',
+      jwksUrl: 'http://idp/jwks',
+    },
   };
   it('applies defaults', () => {
     expect(ConfigSchema.parse({ ...base, upstreams: [upstream] })).toMatchObject({
@@ -29,7 +34,9 @@ describe('config', () => {
     expect(() => ConfigSchema.parse({ ...base, upstreams: [{ ...upstream, name }] })).toThrow();
   });
   it('requires inbound auth settings', () => {
-    expect(() => ConfigSchema.parse({ publicUrl: base.publicUrl, upstreams: [upstream] })).toThrow();
+    expect(() =>
+      ConfigSchema.parse({ publicUrl: base.publicUrl, upstreams: [upstream] }),
+    ).toThrow();
   });
   it('rejects duplicate upstream names and empty upstream lists', () => {
     expect(() => ConfigSchema.parse({ ...base, upstreams: [upstream, upstream] })).toThrow();
@@ -39,7 +46,9 @@ describe('config', () => {
 
 describe('expandEnv', () => {
   it('replaces ${NAME} placeholders from the environment', () => {
-    expect(expandEnv('issuer: ${ISSUER}/x', { ISSUER: 'https://idp' })).toBe('issuer: https://idp/x');
+    expect(expandEnv('issuer: ${ISSUER}/x', { ISSUER: 'https://idp' })).toBe(
+      'issuer: https://idp/x',
+    );
   });
   it('fails on an unset variable instead of leaving it empty', () => {
     expect(() => expandEnv('issuer: ${MISSING}', {})).toThrow('${MISSING}');

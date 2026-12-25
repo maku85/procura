@@ -3,7 +3,6 @@ import type { Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { Server } from '@modelcontextprotocol/server';
 import {
@@ -12,13 +11,18 @@ import {
   MeterProvider,
   PeriodicExportingMetricReader,
 } from '@opentelemetry/sdk-metrics';
-import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
+import {
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+  TracerProvider,
+} from '@opentelemetry/sdk-trace';
 import { createCustomersServer } from '@procura/demo-servers/customers';
 import { serve } from '@procura/demo-servers/serve';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.ts';
 import { ConfigSchema } from '../src/config.ts';
 import { registerGlobals } from '../src/telemetry.ts';
-import { startFakeIdp, type FakeIdp } from './fake-idp.ts';
+import { type FakeIdp, startFakeIdp } from './fake-idp.ts';
 import { MemoryAuditSink } from './memory-audit.ts';
 
 const spans = new InMemorySpanExporter();
@@ -46,7 +50,6 @@ beforeAll(async () => {
   // Returns the `_meta` it received, to check trace context propagation to upstreams.
   echo = await serve(
     () => {
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
       const s = new Server({ name: 'echo', version: '0' }, { capabilities: { tools: {} } });
       s.setRequestHandler('tools/list', () => ({
         tools: [{ name: 'meta', inputSchema: { type: 'object' as const } }],
@@ -98,7 +101,8 @@ async function connect(claims: Record<string, unknown>) {
 }
 const alice = { sub: 'alice-uuid', azp: 'agent-support', preferred_username: 'alice' };
 const finished = () => spans.getFinishedSpans();
-const callSpans = (traceId: string) => finished().filter((s) => s.spanContext().traceId === traceId);
+const callSpans = (traceId: string) =>
+  finished().filter((s) => s.spanContext().traceId === traceId);
 
 describe('traces', () => {
   it('one trace per tools/call with authn, redaction, policy, quota, upstream.call and audit.write spans', async () => {
@@ -108,7 +112,8 @@ describe('traces', () => {
     await client.close();
 
     const root = finished().find(
-      (s) => s.name === 'mcp.request' && s.attributes['gen_ai.tool.name'] === 'customers__get_customer',
+      (s) =>
+        s.name === 'mcp.request' && s.attributes['gen_ai.tool.name'] === 'customers__get_customer',
     );
     expect(root).toBeDefined();
     const trace = callSpans(root!.spanContext().traceId);
@@ -144,7 +149,10 @@ describe('traces', () => {
     spans.reset();
     const client = await connect(alice);
     await client.callTool({ name: 'customers__get_customer', arguments: { id: 'c1' } });
-    await client.callTool({ name: 'customers__search', arguments: { query: 'AKIAIOSFODNN7EXAMPLE' } });
+    await client.callTool({
+      name: 'customers__search',
+      arguments: { query: 'AKIAIOSFODNN7EXAMPLE' },
+    });
     await client.close();
     const all = JSON.stringify(finished().map((s) => [s.attributes, s.events, s.status]));
     expect(all).not.toContain('ada.rossi@example.com');
@@ -169,7 +177,10 @@ describe('traces', () => {
     const client = await connect(alice);
     const result = await client.callTool({ name: 'echo__meta', arguments: {} });
     await client.close();
-    const meta = JSON.parse((result.content as { text: string }[])[0]!.text) as Record<string, string>;
+    const meta = JSON.parse((result.content as { text: string }[])[0]!.text) as Record<
+      string,
+      string
+    >;
     const upstreamSpan = finished().find((s) => s.name === 'upstream.call');
     expect(meta.traceparent).toBe(
       `00-${upstreamSpan!.spanContext().traceId}-${upstreamSpan!.spanContext().spanId}-01`,
@@ -216,7 +227,9 @@ describe('metrics', () => {
     await bob.close();
 
     await reader.forceFlush();
-    const all = metricExporter.getMetrics().flatMap((rm) => rm.scopeMetrics.flatMap((sm) => sm.metrics));
+    const all = metricExporter
+      .getMetrics()
+      .flatMap((rm) => rm.scopeMetrics.flatMap((sm) => sm.metrics));
     // Only attributes are inspected, so the point value type (number or histogram) does not matter here.
     const byName = (n: string): { attributes: Record<string, unknown> }[] =>
       all
@@ -239,7 +252,9 @@ describe('metrics', () => {
       }),
     );
     expect(byName('procura.upstream.duration').length).toBeGreaterThan(0);
-    const labelKeys = new Set(all.flatMap((m) => m.dataPoints.flatMap((p) => Object.keys(p.attributes))));
+    const labelKeys = new Set(
+      all.flatMap((m) => m.dataPoints.flatMap((p) => Object.keys(p.attributes))),
+    );
     expect([...labelKeys].filter((k) => /user/i.test(k))).toEqual([]);
   });
 });

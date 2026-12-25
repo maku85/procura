@@ -4,7 +4,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import pg from 'pg';
 import { callsWithoutOutcome, verifyChain } from '../../gateway/src/audit/chain.ts';
 import { queryEvents, readChain } from '../../gateway/src/audit/postgres.ts';
-import { agentToken, delegatedToken, type AgentId } from './keycloak.ts';
+import { type AgentId, agentToken, delegatedToken } from './keycloak.ts';
 
 const GATEWAY = process.env.GATEWAY_URL ?? 'http://localhost:3000/mcp';
 const AUDITOR_DB =
@@ -38,7 +38,7 @@ const heading = (n: number, title: string) => {
   console.log(`\n${n}. ${title}`);
 };
 const show = (label: string, value: string) => {
-  console.log(`   ${label}: ${value.split('\n').join('\n   ' + ' '.repeat(label.length + 2))}`);
+  console.log(`   ${label}: ${value.split('\n').join(`\n   ${' '.repeat(label.length + 2)}`)}`);
 };
 
 const startedAt = new Date();
@@ -76,7 +76,10 @@ heading(2, 'agent-support, with no user, tries to delete note n1');
 heading(3, 'agent-ops, acting for bob, puts a (fake) AWS access key in a note');
 {
   const client = await connect('agent-ops', 'bob');
-  const r = await call(client, 'notes__create_note', { title: 'deploy', body: 'use AKIAIOSFODNN7EXAMPLE' });
+  const r = await call(client, 'notes__create_note', {
+    title: 'deploy',
+    body: 'use AKIAIOSFODNN7EXAMPLE',
+  });
   await client.close();
   show('result', text(r));
   expectThat(
@@ -87,7 +90,10 @@ heading(3, 'agent-ops, acting for bob, puts a (fake) AWS access key in a note');
 }
 
 // 4 ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-heading(4, 'agent-support, acting for alice, searches customers until the quota (5 per minute) runs out');
+heading(
+  4,
+  'agent-support, acting for alice, searches customers until the quota (5 per minute) runs out',
+);
 {
   const client = await connect('agent-support', 'alice');
   let calls = 0;
@@ -153,5 +159,7 @@ heading(5, 'audit: everything agent-support did for alice during this demo');
   expectThat(chain.ok, `hash chain intact (${chain.rows} events)`);
 }
 
-console.log(failures ? `\n✘ ${failures} expectation(s) failed` : '\n✔ all 5 scenarios behaved as expected');
+console.log(
+  failures ? `\n✘ ${failures} expectation(s) failed` : '\n✔ all 5 scenarios behaved as expected',
+);
 process.exitCode = failures ? 1 : 0;

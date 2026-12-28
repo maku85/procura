@@ -53,7 +53,14 @@ export const ConfigSchema = z.object({
     }),
   ]),
   upstreams: z
-    .array(z.object({ name: UpstreamName, url: z.url() }))
+    .array(
+      z.strictObject({
+        name: UpstreamName,
+        url: z.url(),
+        /** OAuth scope requested with `upstreamAuth`, for a token only this upstream accepts. Omitted: the IdP's default. */
+        scope: z.string().min(1).optional(),
+      }),
+    )
     .min(1)
     .refine(
       (u) => new Set(u.map((x) => x.name)).size === u.length,

@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { text } from 'node:stream/consumers';
 import {
   type CryptoKey,
   createLocalJWKSet,
@@ -20,7 +21,8 @@ export interface FakeIdp {
     opts?: { expiresIn?: string; key?: CryptoKey; issuer?: string; audience?: string },
   ): Promise<string>;
   privateKey: CryptoKey;
-  tokenRequests: number;
+  /** Scope of each client-credentials request ('' = none). */
+  tokenRequests: string[];
   close(): void;
 }
 
@@ -34,7 +36,7 @@ export async function startFakeIdp(): Promise<FakeIdp> {
     tokenUrl: '',
     jwks,
     privateKey,
-    tokenRequests: 0,
+    tokenRequests: [],
     sign: (claims, opts = {}) =>
       new SignJWT(claims)
         .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
@@ -45,7 +47,7 @@ export async function startFakeIdp(): Promise<FakeIdp> {
         .sign(opts.key ?? privateKey),
     close: () => server.close(),
   };
-  const server: Server = createServer((req, res) => {
+  const server: Server = createServer(async (req, res) => {
     if (req.url === '/jwks') {
       res
         .writeHead(200, { 'content-type': 'application/json' })
@@ -53,7 +55,8 @@ export async function startFakeIdp(): Promise<FakeIdp> {
       return;
     }
     if (req.url === '/token' && req.method === 'POST') {
-      idp.tokenRequests++;
+      const scope = new URLSearchParams(await text(req)).get('scope') ?? '';
+      idp.tokenRequests.push(scope);
       const ok =
         req.headers.authorization ===
         `Basic ${Buffer.from('procura-gateway:s3cret').toString('base64')}`;
@@ -61,11 +64,11 @@ export async function startFakeIdp(): Promise<FakeIdp> {
         res.writeHead(401).end();
         return;
       }
-      // Mirrors Keycloak: the gateway's service-account token, audience = the upstreams.
+      // Mirrors the demo realm: `upstream-<name>` yields that audience only, no scope yields no upstream audience.
       void new SignJWT({ azp: 'procura-gateway', client_id: 'procura-gateway', sub: 'sa-gateway' })
         .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
         .setIssuer(idp.issuer)
-        .setAudience(['notes', 'customers'])
+        .setAudience(scope.replace('upstream-', '') || 'account')
         .setExpirationTime('5m')
         .sign(privateKey)
         .then((token) => {

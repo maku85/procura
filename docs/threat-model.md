@@ -48,14 +48,16 @@ whom, any agent could borrow the gateway's authority.
 - Attribution comes from the IdP, not from the agent: the user is the subject of a token the IdP issued
   through token exchange, and Keycloak only exchanges a user token that names the agent in its audience
   ([integration test](../tests/integration/stack.test.ts)).
-- Upstream tokens are audience-bound: each demo server accepts only tokens for its own audience.
+- Upstream tokens are audience-bound: each demo server accepts only tokens for its own audience, and the gateway
+  requests a separate token per upstream (`scope`), so a compromised upstream cannot replay its token at another
+  ([integration test](../tests/integration/stack.test.ts)).
 
 **Gaps**
 
 - Upstreams see the gateway, not the user: there is no per-user identity propagation, so an upstream cannot
   enforce its own per-user authorization. All authorization for user-scoped data lives in procura's policy.
-- One gateway token carries both upstream audiences (`notes`, `customers`): a compromised upstream could replay
-  it against the other. Fix: one token per upstream (token exchange with `audience`).
+- Token isolation between upstreams depends on configuration: an upstream without `scope` gets the IdP's default
+  token, and the gateway does not check which audiences it carries.
 - The demo IdP lets any exchange-enabled agent act for any user whose token lists it; there is no consent step
   or `may_act` restriction in the demo realm (Keycloak's delegation feature is still a preview).
 

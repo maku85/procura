@@ -2,15 +2,74 @@
   "realm": "procura",
   "enabled": true,
   "accessTokenLifespan": 900,
-  "clients": [
+  "clientScopes": [
     {
-      "clientId": "procura-gateway",
-      "name": "procura gateway (token audience; own client credentials towards upstreams)",
-      "publicClient": false,
-      "secret": "${GATEWAY_CLIENT_SECRET:gateway-demo-secret}",
-      "standardFlowEnabled": false,
-      "directAccessGrantsEnabled": false,
-      "serviceAccountsEnabled": true,
+      "name": "basic",
+      "description": "Built-in, redeclared: declaring clientScopes turns off Keycloak's own defaults",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "sub",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-sub-mapper",
+          "config": {
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "name": "profile",
+      "description": "Built-in, redeclared (reduced): preferred_username, matched by the policy",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "username",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "username",
+            "claim.name": "preferred_username",
+            "jsonType.label": "String",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "name": "service_account",
+      "description": "Built-in, redeclared: client_id marks an agent acting alone (see authn.ts)",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "Client ID",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "config": {
+            "user.session.note": "client_id",
+            "claim.name": "client_id",
+            "jsonType.label": "String",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "name": "upstream-notes",
+      "description": "Gateway token for the notes upstream only",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true"
+      },
       "protocolMappers": [
         {
           "name": "aud-notes",
@@ -20,7 +79,17 @@
             "included.custom.audience": "notes",
             "access.token.claim": "true"
           }
-        },
+        }
+      ]
+    },
+    {
+      "name": "upstream-customers",
+      "description": "Gateway token for the customers upstream only",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true"
+      },
+      "protocolMappers": [
         {
           "name": "aud-customers",
           "protocol": "openid-connect",
@@ -31,6 +100,20 @@
           }
         }
       ]
+    }
+  ],
+  "defaultDefaultClientScopes": ["basic", "profile", "service_account"],
+  "clients": [
+    {
+      "clientId": "procura-gateway",
+      "name": "procura gateway (token audience; own client credentials towards upstreams)",
+      "publicClient": false,
+      "secret": "${GATEWAY_CLIENT_SECRET:gateway-demo-secret}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": ["basic", "profile", "service_account"],
+      "optionalClientScopes": ["upstream-notes", "upstream-customers"]
     },
     {
       "clientId": "agent-support",

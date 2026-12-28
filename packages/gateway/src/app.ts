@@ -31,7 +31,6 @@ import {
   startRootSpan,
   traceMeta,
 } from './telemetry.ts';
-import { clientCredentialsProvider } from './upstream-auth.ts';
 import { splitToolName, Upstreams } from './upstreams.ts';
 
 type Log = FastifyBaseLogger;
@@ -487,11 +486,7 @@ export function buildApp(
         );
       });
   };
-  const upstreams = new Upstreams(
-    config.upstreams,
-    app.log,
-    config.upstreamAuth && clientCredentialsProvider(config.upstreamAuth),
-  );
+  const upstreams = new Upstreams(config.upstreams, app.log, config.upstreamAuth);
   // Learn the tool names at startup: agents that cached their tool list may call without ever listing again.
   app.addHook('onListen', async () => {
     await upstreams.listTools();

@@ -12,7 +12,8 @@ auth:
   jwksUrl: "${PROCURA_ISSUER}/.well-known/jwks.json"
 
 # No upstreamAuth: how your upstream MCP servers authenticate the gateway is deployment-specific.
-# Add client credentials here (secret via PROCURA_UPSTREAM_CLIENT_SECRET) before going to production.
+# Add client credentials here (secret via PROCURA_UPSTREAM_CLIENT_SECRET) before going to production, and with more
+# than one upstream give each its own `scope`.
 
 redaction:
   detectors:

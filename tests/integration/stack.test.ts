@@ -17,6 +17,15 @@ const claims = (jwt: string | undefined) =>
     unknown
   >;
 
+/** The gateway's own token towards upstreams. */
+async function gatewayToken(scope?: string) {
+  const { body } = await tokenRequest(
+    { grant_type: 'client_credentials', ...(scope && { scope }) },
+    'procura-gateway:gateway-demo-secret',
+  );
+  return body.access_token;
+}
+
 describe('keycloak realm', () => {
   it('agent alone: azp is the agent and client_id marks a service account', async () => {
     const c = claims(await agentToken('agent-support'));
@@ -33,12 +42,10 @@ describe('keycloak realm', () => {
     expect(c.client_id).toBeUndefined();
   });
 
-  it('gateway service account: audience is the upstreams, not the gateway', async () => {
-    const { body } = await tokenRequest(
-      { grant_type: 'client_credentials' },
-      'procura-gateway:gateway-demo-secret',
-    );
-    expect(claims(body.access_token).aud).toEqual(expect.arrayContaining(['notes', 'customers']));
+  it('gateway service account: the scope selects one upstream audience; without it there is none', async () => {
+    expect(claims(await gatewayToken('upstream-notes')).aud).toBe('notes');
+    expect(claims(await gatewayToken('upstream-customers')).aud).toBe('customers');
+    expect(claims(await gatewayToken()).aud).toBeUndefined();
   });
 
   it('rejects exchange from a client without standard token exchange enabled', async () => {
@@ -69,12 +76,20 @@ describe('keycloak realm', () => {
 describe.each([
   ['notes', 3101],
   ['customers', 3102],
-])('%s container (upstream)', (_name, port) => {
+])('%s container (upstream)', (name, port) => {
   const post = (headers: Record<string, string>) =>
     fetch(`http://localhost:${port}/mcp`, { method: 'POST', headers, body: '{}' });
 
   it('refuses requests without a token', async () => {
     expect((await post({})).status).toBe(401);
+  });
+
+  it("refuses the gateway's token for the other upstream", async () => {
+    const other = name === 'notes' ? 'customers' : 'notes';
+    const status = async (scope: string) =>
+      (await post({ authorization: `Bearer ${await gatewayToken(scope)}` })).status;
+    expect(await status(`upstream-${other}`)).toBe(401);
+    expect(await status(`upstream-${name}`)).not.toBe(401);
   });
 
   it('refuses an agent token: only the gateway may call upstreams', async () => {

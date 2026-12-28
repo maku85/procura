@@ -121,8 +121,8 @@ beforeAll(async () => {
     auth: { issuer: idp.issuer, audience: 'procura-gateway', jwksUrl: idp.jwksUrl },
     upstreamAuth: { tokenUrl: idp.tokenUrl, clientId: 'procura-gateway', clientSecret: 's3cret' },
     upstreams: [
-      { name: 'notes', url: url(notes) },
-      { name: 'customers', url: url(customers) },
+      { name: 'notes', url: url(notes), scope: 'upstream-notes' },
+      { name: 'customers', url: url(customers), scope: 'upstream-customers' },
       { name: 'faulty', url: url(faulty) },
       { name: 'down', url: 'http://127.0.0.1:1/mcp' }, // nothing listens here
     ],
@@ -281,8 +281,9 @@ describe('proxying (agent allowed everything)', () => {
     expect(res.status).toBe(401);
   });
 
-  it('caches the gateway upstream token', () => {
-    expect(idp.tokenRequests).toBe(1);
+  it('requests one token per upstream, with its scope, and caches it', () => {
+    const scoped = idp.tokenRequests.filter((s) => s !== '');
+    expect(scoped.sort()).toEqual(['upstream-customers', 'upstream-notes']);
   });
 
   it('passes upstream tool errors through unchanged', async () => {

@@ -11,6 +11,7 @@ auth:
   jwksUrl: http://keycloak:8080/realms/procura/protocol/openid-connect/certs
 
 # Outbound: the gateway's own identity towards upstreams. Secret: PROCURA_UPSTREAM_CLIENT_SECRET.
+# One token per upstream: `scope` (under upstreams) asks the IdP for a token with that upstream's audience only.
 upstreamAuth:
   tokenUrl: http://keycloak:8080/realms/procura/protocol/openid-connect/token
   clientId: procura-gateway
@@ -51,5 +52,7 @@ policy:
 upstreams:
   - name: notes
     url: http://notes:3000/mcp
+    scope: upstream-notes
   - name: customers
     url: http://customers:3000/mcp
+    scope: upstream-customers

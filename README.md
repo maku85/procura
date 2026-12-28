@@ -170,7 +170,14 @@ The demo gets alice's own token with a password grant on a demo-only client so i
 real deployment gets it from an interactive login (authorization code + PKCE).
 
 Upstreams are called with the gateway's **own** client-credentials token (`upstreamAuth`, secret from
-`PROCURA_UPSTREAM_CLIENT_SECRET`). Agent tokens never leave the gateway.
+`PROCURA_UPSTREAM_CLIENT_SECRET`). Agent tokens never leave the gateway. Each upstream gets its own token: give it a
+`scope` that makes the IdP issue a token for that upstream only, so a compromised upstream cannot replay it at
+another one. Without `scope`, the token carries whatever audience the IdP grants by default.
+
+```yaml
+upstreams:
+  - { name: notes, url: http://notes:3000/mcp, scope: upstream-notes }
+```
 
 ### Policy
 
@@ -326,8 +333,7 @@ Honest list, roughly by importance:
 - **Failed authentications and `tools/list` are not audited**: rejected tokens appear only in the logs, because
   unauthenticated callers must not be able to write to the append-only table.
 - **Redaction is pattern-based**: shapeless secrets and local-format PII pass.
-- **Upstreams see the gateway, not the user** (no per-user identity propagation), and one gateway token works
-  at every upstream.
+- **Upstreams see the gateway, not the user** (no per-user identity propagation).
 - **Tokens are validated locally**: a revoked token works until it expires.
 - **Quotas count calls, not cost**, over fixed windows (up to 2× at a window edge).
 - **`users:` matches the mutable username**; the audit keeps the stable `sub` as well.

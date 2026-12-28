@@ -4,6 +4,8 @@ export interface ClientCredentials {
   tokenUrl: string;
   clientId: string;
   clientSecret: string;
+  /** Requested scope: makes the IdP issue a token for one upstream only. */
+  scope?: string | undefined;
 }
 
 /**
@@ -14,6 +16,7 @@ export function clientCredentialsProvider({
   tokenUrl,
   clientId,
   clientSecret,
+  scope,
 }: ClientCredentials): AuthProvider {
   let cached: { token: string; refreshAt: number } | undefined;
   let pending: Promise<string> | undefined; // concurrent callers share one in-flight request
@@ -24,7 +27,7 @@ export function clientCredentialsProvider({
       headers: {
         authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`,
       },
-      body: new URLSearchParams({ grant_type: 'client_credentials' }),
+      body: new URLSearchParams({ grant_type: 'client_credentials', ...(scope && { scope }) }),
     });
     if (!res.ok) throw new Error(`token endpoint returned ${res.status}`);
     const body = (await res.json()) as { access_token: string; expires_in: number };

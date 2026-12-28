@@ -6,6 +6,7 @@ import {
 import { ProtocolError, ProtocolErrorCode, type Tool } from '@modelcontextprotocol/server';
 import type { FastifyBaseLogger } from 'fastify';
 import type { UpstreamConfig } from './config.ts';
+import { type ClientCredentials, clientCredentialsProvider } from './upstream-auth.ts';
 
 export const SEPARATOR = '__';
 
@@ -20,24 +21,28 @@ export function splitToolName(name: string): { upstream: string; tool: string } 
 export class Upstreams {
   readonly #configs: UpstreamConfig[];
   readonly #log: FastifyBaseLogger;
-  readonly #authProvider: AuthProvider | undefined;
+  /** One provider, so one token, per upstream: a token leaked by one is useless at the others (given its `scope`). */
+  readonly #auth = new Map<string, AuthProvider>();
   readonly #clients = new Map<string, Promise<Client>>();
   /** Namespaced names seen in upstream listings. */
   readonly #listed = new Set<string>();
 
-  constructor(configs: UpstreamConfig[], log: FastifyBaseLogger, authProvider?: AuthProvider) {
+  constructor(configs: UpstreamConfig[], log: FastifyBaseLogger, credentials?: ClientCredentials) {
     this.#configs = configs;
     this.#log = log;
-    this.#authProvider = authProvider;
+    if (credentials)
+      for (const { name, scope } of configs)
+        this.#auth.set(name, clientCredentialsProvider({ ...credentials, scope }));
   }
 
   #client(upstream: UpstreamConfig): Promise<Client> {
     let client = this.#clients.get(upstream.name);
     if (!client) {
       const c = new Client({ name: 'procura', version: '0.1.0' });
+      const authProvider = this.#auth.get(upstream.name);
       const transport = new StreamableHTTPClientTransport(
         new URL(upstream.url),
-        this.#authProvider ? { authProvider: this.#authProvider } : {},
+        authProvider ? { authProvider } : {},
       );
       client = c.connect(transport).then(() => c);
       // A failed connect is not cached: the next request retries.

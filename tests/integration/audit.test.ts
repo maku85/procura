@@ -82,6 +82,22 @@ describe('hash chain', () => {
     expect(cli('audit', 'verify')).toMatch(/^OK: \d+ events, chain intact/);
   });
 
+  it('--expect-head accepts a head saved earlier and fails on an unknown or malformed one', async () => {
+    const head = /Head: ([0-9a-f]{64})/.exec(cli('audit', 'verify'))![1]!;
+    await call(await agentToken('agent-support'), 'notes__delete_note', { id: 'n1' }); // the log grows
+    expect(cli('audit', 'verify', '--expect-head', head)).toContain(`Expected head found: ${head}`);
+    const status = (value: string) => {
+      try {
+        cli('audit', 'verify', '--expect-head', value);
+        return 0;
+      } catch (err) {
+        return (err as { status: number }).status;
+      }
+    };
+    expect(status('f'.repeat(64))).toBe(2); // tampered
+    expect(status('')).toBe(1); // usage error, never a skipped check
+  });
+
   it('detects tampering by an owner who disables the triggers (inside a rolled-back transaction)', async () => {
     const client = new pg.Client({ connectionString: ADMIN });
     await client.connect();

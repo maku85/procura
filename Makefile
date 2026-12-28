@@ -25,7 +25,7 @@ token: ## print a gateway token: make token AGENT=agent-support [FOR=alice]
 	@node packages/demo-agent/src/token.ts $(AGENT) $(FOR)
 audit: ## query the audit log (read-only role): make audit ARGS="--agent agent-support --user alice"
 	@PROCURA_AUDITOR_DATABASE_URL=$(AUDITOR_URL) node packages/gateway/src/cli.ts audit query $(ARGS)
-audit-verify: ## verify the audit hash chain
-	@PROCURA_AUDITOR_DATABASE_URL=$(AUDITOR_URL) node packages/gateway/src/cli.ts audit verify
+audit-verify: ## verify the audit hash chain: make audit-verify [ARGS="--expect-head HASH"]
+	@PROCURA_AUDITOR_DATABASE_URL=$(AUDITOR_URL) node packages/gateway/src/cli.ts audit verify $(ARGS)
 opa-test: ## run the Rego unit tests with the OPA image
 	docker run --rm -v $(CURDIR)/deploy/local/opa:/p:ro openpolicyagent/opa:1.23.0 test -v /p

@@ -140,7 +140,8 @@ Someone with database access edits or deletes rows to hide what an agent did.
 - **The chain is not anchored outside the database.** An owner who disables the triggers can rewrite every row
   from the edit onward and recompute a consistent chain, and deleting the newest rows is undetectable. Keep the
   head hash printed by `make audit-verify` somewhere the database owner cannot write (a ticket, a signed log,
-  object lock storage).
+  object lock storage) and pass it back with `--expect-head`: verification then fails if the rows up to that head were
+  rewritten or truncated. Rows added after the last saved head stay uncovered, and saving it is up to the operator.
 - An allowed call is recorded twice: a `tool_call_intent` row before it is forwarded (if that write fails, the
   call is denied), and the outcome row after. If Postgres fails in between, the side effect happened and only
   the intent records it: who, for whom, which tool and input, but not the result. `make audit-verify` lists

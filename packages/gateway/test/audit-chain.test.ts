@@ -5,6 +5,7 @@ import {
   callsWithoutOutcome,
   canonicalJson,
   computeRowHash,
+  containsHead,
   GENESIS_HASH,
   inputHash,
   verifyChain,
@@ -112,6 +113,30 @@ describe('verifyChain', () => {
     const truncated = verifyChain(chain(5).slice(0, 3));
     expect(truncated.ok).toBe(true);
     expect(full.ok && truncated.ok && full.head !== truncated.head).toBe(true);
+  });
+});
+
+describe('containsHead', () => {
+  const saved = chain(3)[2]!.rowHash;
+
+  it('finds a head saved earlier after the log has grown, and the head of an empty log', () => {
+    expect(containsHead(chain(5), saved)).toBe(true);
+    expect(containsHead(chain(5), GENESIS_HASH)).toBe(true);
+  });
+
+  it('detects truncation and a consistent rewrite, which verifyChain alone accepts', () => {
+    const truncated = chain(5).slice(0, 2);
+    let prev = GENESIS_HASH;
+    const rewritten = chain(5).map((r) => {
+      const e = r.id === 2 ? { ...r.event, userName: 'mallory' } : r.event;
+      const row = { ...r, event: e, prevHash: prev, rowHash: computeRowHash(prev, e) };
+      prev = row.rowHash;
+      return row;
+    });
+    for (const rows of [truncated, rewritten]) {
+      expect(verifyChain(rows).ok).toBe(true);
+      expect(containsHead(rows, saved)).toBe(false);
+    }
   });
 });
 

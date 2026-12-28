@@ -21,7 +21,8 @@ people who might want to change it, and be queryable by agent, user and time.
 ## Consequences
 
 - Edits, deletions and reordering are detectable; truncating the newest rows, or rewriting the whole tail as the
-  owner, is not, unless the head hash is kept elsewhere.
+  owner, is not, unless the head hash is kept elsewhere
+  (`procura audit verify --expect-head <hash>` checks it, up to the row it was saved at).
 - One global lock bounds write throughput (shard chains per gateway instance to scale).
 - Rejected alternatives: an append-only object store (harder to query by agent/user/time); a ledger database
   (not available at zero cost locally).

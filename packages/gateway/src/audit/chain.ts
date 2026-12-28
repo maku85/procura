@@ -92,7 +92,7 @@ export type VerifyResult =
 
 /**
  * Verifies rows in id order. Detects edits, deletions in the middle, insertions and reordering.
- * Cannot detect truncation of the newest rows: compare `head` with an externally kept copy for that.
+ * Cannot detect truncation of the newest rows or a consistent rewrite of the tail: see `containsHead`.
  */
 export function verifyChain(rows: ChainedRow[]): VerifyResult {
   let prev = GENESIS_HASH;
@@ -115,6 +115,13 @@ export function verifyChain(rows: ChainedRow[]): VerifyResult {
   }
   return { ok: true, rows: rows.length, head: prev };
 }
+
+/**
+ * Is a head saved earlier, outside the database, still in this (verified) chain? If not, rows up to that point were
+ * rewritten or truncated. Rows added after it was saved are not covered.
+ */
+export const containsHead = (rows: ChainedRow[], head: string) =>
+  head === GENESIS_HASH || rows.some((r) => r.rowHash === head);
 
 const callKey = (e: AuditEvent) => `${e.requestId ?? ''}\0${e.tool ?? ''}`;
 

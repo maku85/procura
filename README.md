@@ -263,6 +263,7 @@ make audit ARGS="--agent agent-support --user alice --from 2026-11-27T00:00:00Z 
 make audit ARGS="--agent agent-support --user none"   # the agent acting alone
 make audit ARGS="--type quota_alert --json"
 make audit-verify                                     # recompute the hash chain, list calls without an outcome
+make audit-verify ARGS="--expect-head <hash>"         # also fail if a head saved earlier is no longer in the chain
 ```
 
 One row per tool call (allowed, denied, failed) and per policy or quota event, in the Postgres table
@@ -318,7 +319,8 @@ Honest list, roughly by importance:
 - **No defense against injected instructions as such**: procura limits what an injected tool call can do, but
   does not detect instructions in tool outputs, and passes upstream tool descriptions through unscanned.
 - **The audit hash chain is not anchored outside Postgres**: an owner who drops the triggers can rewrite the
-  whole tail consistently, and truncating the newest rows is undetectable. Keep the head hash elsewhere.
+  whole tail consistently or truncate the newest rows. `make audit-verify` detects both only up to a head hash you
+  saved elsewhere and pass with `--expect-head`; procura does not save it for you.
 - **A call's outcome can still be lost**: if Postgres fails mid-call, the side effect happened and its intent
   row records who asked for it, but not whether it succeeded or what it returned.
 - **Failed authentications and `tools/list` are not audited**: rejected tokens appear only in the logs, because

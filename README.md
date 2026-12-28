@@ -320,6 +320,8 @@ Honest list, roughly by importance:
   whole tail consistently, and truncating the newest rows is undetectable. Keep the head hash elsewhere.
 - **A call's outcome can still be lost**: if Postgres fails mid-call, the side effect happened and its intent
   row records who asked for it, but not whether it succeeded or what it returned.
+- **Failed authentications and `tools/list` are not audited**: rejected tokens appear only in the logs, because
+  unauthenticated callers must not be able to write to the append-only table.
 - **Redaction is pattern-based**: shapeless secrets and local-format PII pass.
 - **Upstreams see the gateway, not the user** (no per-user identity propagation), and one gateway token works
   at every upstream.

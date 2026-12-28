@@ -193,7 +193,7 @@ default: deny # the only accepted value
 rules:
   - id: support-agent-reads-customers
     agents: [agent-support] # or: any
-    users: any # any = a delegated user is required | none = agent acting alone | [alice, bob]
+    users: any # any = a delegated user is required | none = agent acting alone | [alice, 'sub:<id>']
     tools: ['customers__get_*', 'customers__search'] # globs over <upstream>__<tool>
     args: { id: { in: [c1, c2] } } # optional; also { equals: v } and { matches: regex }
     effect: allow # or deny
@@ -201,6 +201,9 @@ rules:
 ```
 
 - **Deny-overrides:** any matching `deny` wins, then any `allow`, otherwise deny. Rule order does not matter.
+- **Users by name or by subject:** a plain entry matches the username, which can change if the IdP allows it; `sub:<id>`
+  matches the stable token subject. Prefer it for real users, above all in `deny` rules, which a rename would evade.
+  The id is `userId` in `make audit ARGS="--user alice --json"`.
 - **`tools/list` is filtered** per identity. A conditional allow shows the tool; a conditional deny does not hide
   it; calls are always checked in full.
 - **A denied call** returns `isError: true` with the rule and reason (so the model can explain the refusal) and
@@ -336,7 +339,7 @@ Honest list, roughly by importance:
 - **Upstreams see the gateway, not the user** (no per-user identity propagation).
 - **Tokens are validated locally**: a revoked token works until it expires.
 - **Quotas count calls, not cost**, over fixed windows (up to 2× at a window edge).
-- **`users:` matches the mutable username**; the audit keeps the stable `sub` as well.
+- **`users:` entries without `sub:` match the mutable username** (the demo policy uses names, for readability).
 - **Not proxied**: MCP resources, prompts, change notifications, multi-round-trip `input_required` results.
 - **Availability depends on** Postgres, Redis (for quota-covered tools), the IdP and, with OPA, OPA, by design.
 - **AWS**: never deployed; no gateway→upstream credentials; RDS certificate verification not wired; ALB access

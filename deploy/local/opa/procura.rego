@@ -8,7 +8,7 @@
 package procura
 
 # Bump on every change: it is recorded with each decision in the audit log.
-version := "demo-2026-11-27.1"
+version := "demo-2026-12-28.1"
 
 has_user if input.identity.userId != null
 
@@ -40,7 +40,7 @@ denies["no-writes-without-user"] := "Write operations require a delegated human 
 }
 
 denies["bob-no-customer-data"] := "bob is not authorized to access customer data" if {
-	input.identity.userName == "bob"
+	input.identity.userName == "bob" # readable but mutable: for real users compare identity.userId (the `sub`)
 	tool_matches(["customers__*"])
 }
 

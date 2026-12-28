@@ -5,7 +5,7 @@ export interface Identity {
   agentId: string;
   /** Stable subject (`sub`) of the human the agent acts for. */
   userId: string | null;
-  /** Human-readable name (`preferred_username`); what policies match on. Mutable, so audit keeps both. */
+  /** Human-readable name (`preferred_username`); policies match on it or on `sub:<userId>`. Mutable, so audit keeps both. */
   userName: string | null;
   scopes: string[];
   tokenId: string | null;

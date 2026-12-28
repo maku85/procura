@@ -47,11 +47,22 @@ const ArgCondition = z.union([
   }),
 ]);
 
+const SUB = 'sub:';
+
+/**
+ * Shared by policy and quota rules. `any`: a delegated user is required. `none`: the agent must act alone. A list: one
+ * of these users, each a username or `sub:<id>`, the stable subject that survives (and cannot be gained by) a rename.
+ */
+export const Users = z.union([
+  z.literal('any'),
+  z.literal('none'),
+  z.array(z.string().regex(/^(?!sub:\s*$)./, 'a username or sub:<id>')).min(1),
+]);
+
 const Rule = z.strictObject({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
   agents: z.union([z.literal('any'), z.array(z.string().min(1)).min(1)]),
-  /** `any`: a delegated user is required. `none`: the agent must act alone. A list: one of these users. */
-  users: z.union([z.literal('any'), z.literal('none'), z.array(z.string().min(1)).min(1)]),
+  users: Users,
   /** Globs over namespaced tool names; `*` matches any run of characters. */
   tools: z.array(z.string().min(1)).min(1),
   /** All conditions must hold. Top-level argument names only. */
@@ -91,6 +102,12 @@ function argHolds(value: unknown, cond: ArgCondition, effect: 'allow' | 'deny'):
   return new RegExp(cond.matches, 'u').test(value);
 }
 
+/** A `sub:` entry is compared with the subject only, so a user who takes the name `sub:<id>` gains nothing. */
+const isUser = (entry: string, { userId, userName }: Identity) =>
+  entry.startsWith(SUB)
+    ? userId !== null && entry.slice(SUB.length) === userId
+    : entry === userName;
+
 /** Shared by policy and quota rules: does this rule apply to this agent, user and tool? */
 export function matchesCaller(
   r: { agents: 'any' | string[]; users?: 'any' | 'none' | string[]; toolPatterns: RegExp[] },
@@ -100,11 +117,7 @@ export function matchesCaller(
   if (r.agents !== 'any' && !r.agents.includes(identity.agentId)) return false;
   if (r.users === 'any' && identity.userId === null) return false;
   if (r.users === 'none' && identity.userId !== null) return false;
-  if (
-    Array.isArray(r.users) &&
-    (identity.userName === null || !r.users.includes(identity.userName))
-  )
-    return false;
+  if (Array.isArray(r.users) && !r.users.some((u) => isUser(u, identity))) return false;
   return r.toolPatterns.some((p) => p.test(tool));
 }
 

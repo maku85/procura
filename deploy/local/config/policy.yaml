@@ -2,7 +2,8 @@
 # Rule order does not matter. Hot-reloaded on save; an invalid file is rejected and the previous policy stays.
 #
 #   agents: any | [client ids]
-#   users:  any (a delegated user is required) | none (agent acting alone) | [usernames]
+#   users:  any (a delegated user is required) | none (agent acting alone) | [usernames or 'sub:<id>']
+#           (sub:<id> = the token subject: unlike a username, it survives a rename)
 #   tools:  globs over namespaced names (<upstream>__<tool>), `*` = any characters
 #   args:   optional, all must hold: { <arg>: { equals: v } | { in: [v, ...] } | { matches: regex } }
 version: 1

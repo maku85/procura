@@ -1,6 +1,6 @@
 import * as z from 'zod/v4';
 import type { Identity } from './authn.ts';
-import { globToRegExp, matchesCaller } from './policy.ts';
+import { globToRegExp, matchesCaller, Users } from './policy.ts';
 
 /** Counter backend: Redis in production, in-memory in unit tests. Both must be atomic per key. */
 export interface QuotaStore {
@@ -23,9 +23,7 @@ export const QuotaSchema = z
           id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
           agents: z.union([z.literal('any'), z.array(z.string().min(1)).min(1)]),
           /** Same meaning as in policies; omitted = everyone. */
-          users: z
-            .union([z.literal('any'), z.literal('none'), z.array(z.string().min(1)).min(1)])
-            .optional(),
+          users: Users.optional(),
           tools: z.array(z.string().min(1)).min(1),
           limit: z.number().int().positive(),
           window: z.string().regex(WINDOW, 'like 30s, 1m, 1h, 1d'),

@@ -101,8 +101,10 @@ incident.
 - OAuth scopes are not used for authorization: the policy is the only authority.
 - No tooling to find unused grants (which rules never matched) or to diff the effective permissions of two
   policy versions.
-- `users:` matches `preferred_username`, which an IdP admin can change: renaming someone to `alice` gives them
-  alice's grants.
+- A plain `users:` entry matches `preferred_username`, which is mutable where the IdP allows it (Keycloak:
+  `editUsernameAllowed`, off by default): someone renamed to `alice` gets alice's grants, and a renamed `bob` evades a
+  deny on bob. `sub:<id>` entries match the stable subject and
+  close this; the demo policy keeps names for readability.
 
 ## 5. Secrets leaking into logs
 

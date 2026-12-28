@@ -36,6 +36,7 @@ describe('policy validation (fails closed at load time)', () => {
       'empty tools',
       `  - id: r1\n    agents: any\n    users: any\n    tools: []\n    effect: allow\n`,
     ],
+    ['an empty sub:', base.replace('users: any', "users: ['sub:']")],
     ['missing users', `  - id: r1\n    agents: any\n    tools: ['*']\n    effect: allow\n`],
     [
       'bad effect',
@@ -123,6 +124,26 @@ describe('evaluation', () => {
     expect(await effect('[alice]', id('a', 'alice'))).toBe('allow');
     expect(await effect('[alice]', id('a', 'bob'))).toBe('deny');
     expect(await effect('[alice]', id('a'))).toBe('deny');
+  });
+
+  it('users: sub:<id> matches the stable subject, whatever the username', async () => {
+    const effect = async (users: string, identity: Partial<Identity>) =>
+      (
+        await policy(
+          `  - id: r\n    agents: any\n    users: ${users}\n    tools: ['*']\n    effect: allow\n`,
+        ).evaluate({ identity: { ...id('a', 'alice'), ...identity }, tool: 'x__y', args: {} })
+      ).effect;
+    const users = "['sub:alice-uuid']";
+    expect(await effect(users, {})).toBe('allow');
+    expect(await effect(users, { userName: 'renamed' })).toBe('allow');
+    expect(await effect(users, { userName: null })).toBe('allow'); // a token without a username
+    expect(await effect(users, { userId: 'mallory-uuid' })).toBe('deny'); // renamed to alice
+    expect(await effect(users, { userId: 'mallory-uuid', userName: 'sub:alice-uuid' })).toBe(
+      'deny',
+    );
+    expect(await effect("['sub:null']", { userId: null, userName: null })).toBe('deny'); // agent alone
+    expect(await effect("[bob, 'sub:alice-uuid']", {})).toBe('allow'); // both forms in one list
+    expect(await effect('[alice-uuid]', {})).toBe('deny'); // a bare id is a username
   });
 
   describe('argument conditions', () => {

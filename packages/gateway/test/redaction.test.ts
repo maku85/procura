@@ -68,6 +68,17 @@ describe('Redactor', () => {
     expect(value.a[0]).toBe('x ada@example.com');
   });
 
+  it('scans object keys, and keeps every entry when redacted keys collide', () => {
+    expect(r.inspectInput({ m: { AKIAIOSFODNN7EXAMPLE: 1 } })).toEqual({
+      blocked: ['aws_access_key'],
+      redacted: { m: { '[REDACTED:aws_access_key]': 1 } },
+    });
+    expect(r.inspectOutput({ 'ada@example.com': 1, 'bob@example.com': 2, id: 3 })).toEqual({
+      blocked: [],
+      redacted: { '[REDACTED:email]': 1, '[REDACTED:email]#2': 2, id: 3 },
+    });
+  });
+
   it('redacts Error messages and stacks but leaves class instances alone', () => {
     const err = r.redact(new Error('failed for ada@example.com')).redacted;
     expect(err).toBeInstanceOf(Error);

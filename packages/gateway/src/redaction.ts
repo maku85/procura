@@ -129,7 +129,7 @@ export class Redactor {
     this.#detectors = [...builtins, ...custom];
   }
 
-  /** Replaces every match of `detectors` in every string inside `value` (plain objects/arrays only). */
+  /** Replaces every match of `detectors` in every string inside `value`, object keys included (plain objects/arrays only). */
   #scan(value: unknown, detectors: ActiveDetector[], found: Set<string>): unknown {
     if (typeof value === 'string') {
       let s = value;
@@ -150,8 +150,15 @@ export class Redactor {
     }
     // Class instances (e.g. HTTP requests in log calls) are left alone: they can be cyclic, and serializers trim them.
     if (!isPlainObject(value)) return value;
+    // Keys can carry secrets too. Keys that redact to the same text get `#2`, `#3`...: no entry is lost.
+    const seen = new Map<string, number>();
     return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, this.#scan(v, detectors, found)]),
+      Object.entries(value).map(([k, v]) => {
+        const key = this.#scan(k, detectors, found) as string;
+        const n = (seen.get(key) ?? 0) + 1;
+        seen.set(key, n);
+        return [n === 1 ? key : `${key}#${n}`, this.#scan(v, detectors, found)];
+      }),
     );
   }
 

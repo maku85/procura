@@ -282,6 +282,7 @@ With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the gateway exports traces and metrics o
 - **Metrics:** `procura_tool_calls_total{agent,tool,decision,outcome}`,
   `procura_denials_total{agent,tool,kind}`, `procura_upstream_duration_milliseconds`, `procura_quota_usage`,
   `procura_quota_alerts_total`. The user is deliberately not a label (one series per person does not scale).
+  A tool no upstream has listed is labelled `unknown`; audit rows and traces keep the name the caller sent.
 
 ## AWS (deployable, verified in CI, not deployed)
 

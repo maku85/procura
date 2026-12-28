@@ -22,6 +22,8 @@ export class Upstreams {
   readonly #log: FastifyBaseLogger;
   readonly #authProvider: AuthProvider | undefined;
   readonly #clients = new Map<string, Promise<Client>>();
+  /** Namespaced names seen in upstream listings. */
+  readonly #listed = new Set<string>();
 
   constructor(configs: UpstreamConfig[], log: FastifyBaseLogger, authProvider?: AuthProvider) {
     this.#configs = configs;
@@ -57,7 +59,11 @@ export class Upstreams {
           tools.push(...page.tools);
           cursor = page.nextCursor;
         } while (cursor);
-        return tools.map((t) => ({ ...t, name: `${upstream.name}${SEPARATOR}${t.name}` }));
+        return tools.map((t) => {
+          const name = `${upstream.name}${SEPARATOR}${t.name}`;
+          this.#listed.add(name);
+          return { ...t, name };
+        });
       }),
     );
     return results.flatMap((r, i) => {
@@ -68,6 +74,15 @@ export class Upstreams {
       );
       return [];
     });
+  }
+
+  /** Bounded metric labels: the caller picks the name, so only configured upstreams and listed tools appear as is. */
+  metricLabels(name: string): { upstream: string; tool: string } {
+    const upstream = splitToolName(name)?.upstream;
+    return {
+      upstream: this.#configs.find((u) => u.name === upstream)?.name ?? 'unknown',
+      tool: this.#listed.has(name) ? name : 'unknown',
+    };
   }
 
   /** `meta` goes to the upstream as request `_meta` (e.g. W3C trace context per the 2026-07-28 spec). */

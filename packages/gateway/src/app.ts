@@ -136,6 +136,7 @@ export function createGatewayServer(
     // `{}`, never undefined: undefined means "listing" to the policy engine and would skip conditional denies.
     const args = request.params.arguments ?? {};
     const upstream = splitToolName(name)?.upstream ?? null;
+    const labels = upstreams.metricLabels(name);
     ctx.span.setAttribute(ATTR.toolName, name);
     const input = await inSpan('redaction', { 'procura.direction': 'input' }, (span) => {
       const inspected = redactor.inspectInput(args);
@@ -192,12 +193,16 @@ export function createGatewayServer(
       });
       metrics.toolCalls.add(1, {
         agent: identity.agentId,
-        tool: name,
+        tool: labels.tool,
         decision: final.decision ?? 'none',
         outcome: final.outcome ?? 'none',
       });
       if (final.decision !== 'allow')
-        metrics.denials.add(1, { agent: identity.agentId, tool: name, kind: denialKind(final) });
+        metrics.denials.add(1, {
+          agent: identity.agentId,
+          tool: labels.tool,
+          kind: denialKind(final),
+        });
       await write(final);
     };
 
@@ -277,7 +282,7 @@ export function createGatewayServer(
     }
     event.quotaRemaining = quota.remaining;
     if (quota.usage !== null)
-      metrics.quotaUsage.record(quota.usage, { agent: identity.agentId, tool: name });
+      metrics.quotaUsage.record(quota.usage, { agent: identity.agentId, tool: labels.tool });
     for (const alert of quota.alerts) onQuotaAlert(alert, identity, name);
     if (!quota.allowed) {
       await record({
@@ -300,19 +305,18 @@ export function createGatewayServer(
 
     let result: Awaited<ReturnType<Upstreams['callTool']>>;
     const upstreamStarted = performance.now();
-    const upstreamLabel = upstream ?? 'unknown';
     try {
       // The upstream span's context travels as `_meta.traceparent`, so a traced upstream joins this trace.
-      result = await inSpan('upstream.call', { [ATTR.upstream]: upstreamLabel }, () =>
+      result = await inSpan('upstream.call', { [ATTR.upstream]: upstream ?? 'unknown' }, () =>
         upstreams.callTool(name, args, traceMeta()),
       );
       metrics.upstreamDuration.record(performance.now() - upstreamStarted, {
-        upstream: upstreamLabel,
+        upstream: labels.upstream,
         outcome: result.isError ? 'error' : 'success',
       });
     } catch (err) {
       metrics.upstreamDuration.record(performance.now() - upstreamStarted, {
-        upstream: upstreamLabel,
+        upstream: labels.upstream,
         outcome: 'error',
       });
       await record({
@@ -488,6 +492,10 @@ export function buildApp(
     app.log,
     config.upstreamAuth && clientCredentialsProvider(config.upstreamAuth),
   );
+  // Learn the tool names at startup: agents that cached their tool list may call without ever listing again.
+  app.addHook('onListen', async () => {
+    await upstreams.listTools();
+  });
   const mcp = toNodeHandler(
     createMcpHandler(({ authInfo }) => {
       const identity = authInfo?.extra?.identity as Identity | undefined;

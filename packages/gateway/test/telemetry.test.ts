@@ -18,7 +18,7 @@ import {
 } from '@opentelemetry/sdk-trace';
 import { createCustomersServer } from '@procura/demo-servers/customers';
 import { serve } from '@procura/demo-servers/serve';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.ts';
 import { ConfigSchema } from '../src/config.ts';
 import { registerGlobals } from '../src/telemetry.ts';
@@ -220,11 +220,24 @@ describe('traces', () => {
 describe('metrics', () => {
   it('counts calls and denials with bounded labels (no user), and records upstream latency', async () => {
     const client = await connect(alice);
-    await client.callTool({ name: 'customers__search', arguments: { query: 'a' } });
+    // No client here ever lists tools: the names come from the listing the gateway does at startup, in background.
+    await vi.waitFor(async () => {
+      await client.callTool({ name: 'customers__search', arguments: { query: 'a' } });
+      await reader.forceFlush();
+      expect(JSON.stringify(metricExporter.getMetrics().at(-1))).toContain(
+        '"tool":"customers__search"',
+      );
+    });
     await client.close();
     const bob = await connect({ sub: 'bob-uuid', azp: 'agent-support', preferred_username: 'bob' });
     await bob.callTool({ name: 'customers__search', arguments: { query: 'a' } }); // denied: bob-no-customer-data
     await bob.close();
+    // Caller-invented names, denied and allowed (echo__*), must not create series.
+    const inventive = await connect(alice);
+    await inventive.callTool({ name: 'customers__invented', arguments: {} });
+    await inventive.callTool({ name: 'echo__invented', arguments: {} });
+    await inventive.callTool({ name: 'invented__x', arguments: {} });
+    await inventive.close();
 
     await reader.forceFlush();
     const all = metricExporter
@@ -252,6 +265,14 @@ describe('metrics', () => {
       }),
     );
     expect(byName('procura.upstream.duration').length).toBeGreaterThan(0);
+    expect(byName('procura.denials')).toContainEqual(
+      expect.objectContaining({
+        attributes: { agent: 'agent-support', tool: 'unknown', kind: 'policy' },
+      }),
+    );
+    expect(JSON.stringify(all.flatMap((m) => m.dataPoints.map((p) => p.attributes)))).not.toContain(
+      'invented',
+    );
     const labelKeys = new Set(
       all.flatMap((m) => m.dataPoints.flatMap((p) => Object.keys(p.attributes))),
     );

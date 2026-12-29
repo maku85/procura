@@ -7,7 +7,7 @@
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/fastify": "2.0.1",
     "@modelcontextprotocol/node": "2.1.3",
-    "@modelcontextprotocol/server": "2.4.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@opentelemetry/api": "~1.10.0",
     "@opentelemetry/context-async-hooks": "3.2.0",
     "@opentelemetry/core": "3.2.0",

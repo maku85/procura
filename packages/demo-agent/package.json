@@ -10,6 +10,6 @@
     "get-token": "node src/token.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/client": "2.4.0"
+    "@modelcontextprotocol/client": "2.6.0"
   }
 }

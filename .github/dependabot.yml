@@ -18,6 +18,8 @@ updates:
         patterns: ["vitest", "@vitest/*"] # must stay on the same version
       opentelemetry:
         patterns: ["@opentelemetry/*"] # pinned SDK packages: mixed versions install duplicate copies of core
+      mcp:
+        patterns: ["@modelcontextprotocol/*"] # pinned SDK packages: client and server must share one copy of core
       dev-minor-patch:
         dependency-type: development
         update-types: [minor, patch]

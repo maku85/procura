@@ -33,11 +33,11 @@ importers:
   infra:
     dependencies:
       aws-cdk-lib:
-        specifier: 2.279.0
-        version: 2.279.0(constructs@10.8.1)
+        specifier: 2.280.0
+        version: 2.280.0(constructs@10.8.1)
       cdk-nag:
         specifier: 3.1.0
-        version: 3.1.0(aws-cdk-lib@2.279.0(constructs@10.8.1))(constructs@10.8.1)
+        version: 3.1.0(aws-cdk-lib@2.280.0(constructs@10.8.1))(constructs@10.8.1)
       constructs:
         specifier: ^10.8.1
         version: 10.8.1
@@ -146,9 +146,9 @@ packages:
   '@aws-cdk/asset-node-proxy-agent-v6@2.1.3':
     resolution: {integrity: sha512-98We1QWfin9vtuuQtNFhIIAEWb8CreyYTAP0Vn8HqSBoNiFJM9nZgifJeQawT9Wq0NX1HCNFlxCyTccIrK1PSA==}
 
-  '@aws-cdk/cloud-assembly-schema@55.7.0':
-    resolution: {integrity: sha512-sgGkFDggs9mKQgUrpnMgCDq/suZ6mVpT1925rpemR1M8wempVtVtbT6WeEWsS15jZoxKY9a9xqSQbyG+BdT5aA==}
-    engines: {node: '>= 18.0.0'}
+  '@aws-cdk/cloud-assembly-schema@56.3.0':
+    resolution: {integrity: sha512-iHnNF1e3RYCkGRoxyaTtiWf93YZpICgOikOMQqqHrqgDVdL8G75Fne//U0wiqC32lxUxCmyyDSXWAycb2FtnGg==}
+    engines: {node: '>= 22.0.0'}
     bundledDependencies:
       - jsonschema
       - semver
@@ -715,8 +715,8 @@ packages:
   avvio@9.3.1:
     resolution: {integrity: sha512-QyTKW61/qlba+cUQBm/sT9X8lri4UdomqSDwCnrnj1IvLVDRRiXRkz4CgBRWB+/cmfC7SK5WQc8T1vSdGvaUcQ==}
 
-  aws-cdk-lib@2.279.0:
-    resolution: {integrity: sha512-beYzen9rzw7GAtLypYJAC3jEGlH9jLtI0bx/dHt2EP74nZhvd3dJGSsUGSfxYRPzMo1ZngxMQKQEd/7/opUDNg==}
+  aws-cdk-lib@2.280.0:
+    resolution: {integrity: sha512-FYwqoJNjjRm3s9NWFauF0AtbDKzhR540waQCAP7V8nxIsKeVIOZt8DY0bNbIlysqVoJTZON/VKzLjeIkkzDaVg==}
     engines: {node: '>= 20.0.0'}
     peerDependencies:
       constructs: ^10.5.0
@@ -1522,7 +1522,7 @@ snapshots:
 
   '@aws-cdk/asset-node-proxy-agent-v6@2.1.3': {}
 
-  '@aws-cdk/cloud-assembly-schema@55.7.0': {}
+  '@aws-cdk/cloud-assembly-schema@56.3.0': {}
 
   '@biomejs/biome@2.6.12':
     optionalDependencies:
@@ -1960,11 +1960,11 @@ snapshots:
       '@fastify/error': 4.3.0
       fastq: 1.20.5
 
-  aws-cdk-lib@2.279.0(constructs@10.8.1):
+  aws-cdk-lib@2.280.0(constructs@10.8.1):
     dependencies:
       '@aws-cdk/asset-awscli-v1': 2.2.298
       '@aws-cdk/asset-node-proxy-agent-v6': 2.1.3
-      '@aws-cdk/cloud-assembly-schema': 55.7.0
+      '@aws-cdk/cloud-assembly-schema': 56.3.0
       constructs: 10.8.1
 
   aws-cdk@2.1151.0: {}
@@ -1995,9 +1995,9 @@ snapshots:
       call-bind-apply-helpers: 1.0.2
       get-intrinsic: 1.3.0
 
-  cdk-nag@3.1.0(aws-cdk-lib@2.279.0(constructs@10.8.1))(constructs@10.8.1):
+  cdk-nag@3.1.0(aws-cdk-lib@2.280.0(constructs@10.8.1))(constructs@10.8.1):
     dependencies:
-      aws-cdk-lib: 2.279.0(constructs@10.8.1)
+      aws-cdk-lib: 2.280.0(constructs@10.8.1)
       constructs: 10.8.1
 
   chai@6.3.0: {}
